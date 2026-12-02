@@ -4,6 +4,20 @@ All notable user-facing or infrastructure changes to Peer. Newest at the top.
 
 ## Unreleased
 
+Notes stay beside the paper, and the upload buttons are easy to read.
+
+- **Take notes opens beside the text again.** Select words in a paper and choose
+  Take notes: a numbered note opens at the right of the text and you write in it
+  at once. It no longer leaves the page for the notes page. What you write is
+  saved in the paper's notes as you type.
+- **A bookmark marks every passage you took a note on.** A small violet bookmark
+  with the note's number stands after those words. Press it to open that note
+  again, level with the passage.
+- **Upload buttons you can read.** The upload window's buttons (Upload PDF,
+  Cancel, This is the right paper) now have dark words on a light ground, also
+  before you tick the box. On a paper's page, "Upload full article PDF" wears
+  the same soft violet as "upload pdf paper to deep read".
+
 Jobs and events code removed; Peer is a paper briefing.
 
 Your own AI key: easier to set up, easier to check, and removed from this browser when you sign out.

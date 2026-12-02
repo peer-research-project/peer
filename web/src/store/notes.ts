@@ -37,7 +37,8 @@ const TAG_JOINER = "\u2060";
  * P10-24 (X-B2′, BACKLOG-87): a passage without a note tag's text. A browser's selection reads the tag's `<sup>` as text —
  * the word joiner and "[n]" — in the middle of the words it runs across; the passage is the paragraph's words, so a tag
  * (the joiner and its "[n]") and any stray joiner are removed. A "[12]" with no joiner before it is the paper's own
- * words (a citation) and stays.
+ * words (a citation) and stays. Since 2026-11-30 the tag is a bookmark that holds no text of its own (its number is drawn by
+ * CSS), so a selection reads only its joiner; the "[n]" form stays here for passages taken before.
  */
 export function stripTagText(passage: string): string {
   return passage.replace(new RegExp(`${TAG_JOINER}\\[\\d+\\]`, "g"), "").replace(new RegExp(TAG_JOINER, "g"), "");

@@ -39,7 +39,7 @@ const paragraphHtml = (html: string, i: number) => {
   const from = html.indexOf(`<div id="${paragraphAnchor(0, i)}"`);
   return html.slice(from, html.indexOf("</p>", from) + 4);
 };
-const TAG = (n: number) => `<sup[^>]*>\u2060<button[^>]*aria-label="Open note ${n}"[^>]*>\\[${n}\\]</button></sup>`;
+const TAG = (n: number) => `<sup[^>]*>\u2060<button[^>]*aria-label="Open note ${n}"[^>]*data-note-bookmark="${n}"[^>]*><svg[^>]*><path[^>]*></path></svg></button></sup>`; // 2026-11-30: a bookmark, its number drawn by CSS
 
 describe("PaperBody — the words a sticky was taken on are marked", () => {
   it("wraps the anchored words in <mark data-note> and puts the tag right after them", () => {

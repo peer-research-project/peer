@@ -1,0 +1,69 @@
+/* 2026-11-30 (owner): every upload control wears the masthead's "upload pdf paper to deep read" button — a soft violet
+   ground with dark words. The words stay dark on every ground the button has (rest, hover, disabled), in light and in dark
+   mode, so they always stand out from it: the ground is a light violet in both modes, never white and never dimmed by opacity. */
+.peer-upload-cta {
+  --cta-violet: #a78bc8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cta-violet) 80%, white);
+  color: #211b2b;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: none;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.peer-upload-cta:hover:not(:disabled) { background: color-mix(in srgb, var(--cta-violet) 65%, white); }
+.peer-upload-cta:focus-visible { outline: 2px solid var(--cta-violet); outline-offset: 2px; }
+/* Disabled: a paler violet, the words still dark — not the old 55% opacity, which faded white words into a pale ground. */
+.peer-upload-cta:disabled {
+  background: color-mix(in srgb, var(--cta-violet) 28%, white);
+  color: #5a5266;
+  cursor: not-allowed;
+}
+/* On a paper's page: one full-width row of the left pane, its glyph and words at the start. (Here, not as Tailwind
+   utilities: this file is unlayered, so its rules would win over the utilities' layer anyway.) */
+.peer-upload-cta-row {
+  width: 100%;
+  min-height: 40px;
+  justify-content: flex-start;
+  padding-inline: 12px;
+}
+/* A PDF dragged over the button: a dashed violet ring says "drop it here". */
+.peer-upload-cta[data-drag-over] { outline: 2px dashed color-mix(in srgb, var(--cta-violet) 70%, #211b2b); outline-offset: 2px; }
+
+/* The dialogs' second button (Cancel): a white ground with dark words and a visible edge. */
+.peer-upload-cta-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding-inline: 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.peer-upload-cta-quiet:hover { background: var(--color-surface-hover); }
+.peer-upload-cta-quiet:focus-visible { outline: 2px solid #a78bc8; outline-offset: 2px; }
+
+@media (hover: none) {
+  .peer-upload-cta, .peer-upload-cta-quiet { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .peer-upload-cta, .peer-upload-cta-quiet { transition: none; }
+}

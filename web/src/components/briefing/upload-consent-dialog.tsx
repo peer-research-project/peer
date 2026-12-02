@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import "./upload-cta.css";
 
 export function UploadConsentDialog({ file, onAccept, onCancel }: {
   file: File; onAccept: () => void; onCancel: () => void;
@@ -25,8 +25,9 @@ export function UploadConsentDialog({ file, onAccept, onCancel }: {
       </label>
       <p className="mt-3 font-sans text-caption text-text-muted">Only upload authorized copies. Peer does not bypass paywalls or share your PDF with other readers.</p>
       <div className="mt-5 flex justify-end gap-2">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button tone="primary" disabled={!accepted} onClick={onAccept}>Upload PDF</Button>
+        {/* 2026-11-30 (owner): dark words on every button's ground — the old primary pill put white words on a faded orange. */}
+        <button type="button" className="peer-upload-cta-quiet" onClick={onCancel}>Cancel</button>
+        <button type="button" className="peer-upload-cta" disabled={!accepted} onClick={onAccept}>Upload PDF</button>
       </div>
     </dialog>
   );

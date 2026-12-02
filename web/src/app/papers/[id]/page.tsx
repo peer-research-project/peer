@@ -109,7 +109,6 @@ import { useReading } from "@/components/reader/use-reading";
 import { useParagraphGuide } from "@/components/reader/use-paragraph-guide";
 import { PaperNotes } from "@/components/notes/paper-notes";
 import { NotesButton } from "@/components/notes/notes-button";
-import { usePaperNotes } from "@/components/notes/paper-notes";
 import { PAPER_BODY_ID } from "@/components/reader/paper-body";
 import { QuestionField, focusFirstEmptyQuestion } from "@/components/reader/question-field";
 import { ReadingMapView, readingRoute } from "@/components/reader/reading-map";
@@ -936,9 +935,10 @@ function Reader({
   );
   const explainOpen = useRef<(() => void) | null>(null);
   const openExplain = useCallback(() => explainOpen.current?.(), []);
-  // Keep the selected passage with the paper's notes, then open the notes page.
-  const { open: openNotes } = usePaperNotes({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions });
-  const takeNote = useTakeNote({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onCreated: openNotes });
+  // P10-09a (review 7.1, 8.4), restored 2026-11-30 at the owner's word: "Take notes" on the selection opens a numbered sticky
+  // note at the right of the text, saved into the paper's own note — it does not leave the page for the notes page. The passage
+  // keeps a bookmark (`NoteTag`) that opens the sticky again. The pill that offers it is `SelectionToolbar` (mounted below).
+  const takeNote = useTakeNote({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body });
   // P11-17b (owner item 8; B P11-04 §5; ruling §1h.112): "Highlight" on the selection — the passage painted in the paper (Yellow, black words), kept as a
   // block of the paper's own note, the colour strip raised in the margin. Beside `takeNote`, with the same inputs. A Tier 0 act: it needs no key and no
   // model, so the toolbar offers it whether or not the page can explain (`canHighlight` below is its own gate, never `canExplain`'s: a paragraph, a heading or a caption of the

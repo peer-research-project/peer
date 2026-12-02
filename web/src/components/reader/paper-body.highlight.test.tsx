@@ -64,7 +64,7 @@ const paragraphHtml = (html: string, i: number) => {
   return html.slice(from, html.indexOf("</p>", from) + 4);
 };
 const p1 = (spots?: Spot[]) => paragraphHtml(render(spots), 1);
-const TAG = (n: number, style = "") => `<sup[^>]*>⁠<button[^>]*aria-label="Open note ${n}"[^>]*${style}>\\[${n}\\]</button></sup>`;
+const TAG = (n: number, style = "") => `<sup[^>]*>⁠<button[^>]*aria-label="Open note ${n}"[^>]*data-note-bookmark="${n}"[^>]*${style}><svg[^>]*><path[^>]*></path></svg></button></sup>`; // 2026-11-30: a bookmark, its number drawn by CSS
 /** A highlight's mark as it is drawn: its id, its fill and its ink. */
 const HL = (id: string, bg: string, ink: string, part = false) => `<mark data-highlight${part ? "-part" : ""}="${id}" style="background-color:${bg};color:${ink}">`;
 

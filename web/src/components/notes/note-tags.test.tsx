@@ -9,8 +9,8 @@ import { PaperBody, paragraphAnchor } from "@/components/reader/paper-body";
 import type { Paper } from "@/types";
 import { AnchorSquare, FLASH_MS, NoteTag, SQUARE_PX, goToPassage, passageSegments, registerPassageHost } from "./note-tags";
 
-// P10-09a (review 7.1c; rubric B11): the passage a sticky was taken on carries a small reference tag, like a
-// citation mark ([N], superscript, the label face) that opens that sticky; the sticky and the note's heading show a
+// P10-09a (review 7.1c; rubric B11): the passage a sticky was taken on carries a small reference tag — since 2026-11-30 a
+// violet bookmark with the note's number (it was a citation-like "[N]") — that opens that sticky; the sticky and the note's heading show a
 // small blue square at the left of the text that scrolls the paper back to the passage — from the reading page —
 // or, on the notes page, goes to the paper's page at the paragraph. Every text is invented.
 
@@ -19,19 +19,27 @@ const ANCHOR = { paperId: "p1", paragraphId: "paper-section-1-p0", quote: "q", n
 describe("NoteTag", () => {
   beforeEach(() => useWindows.setState({ windows: [], clock: 0 }));
 
-  it("is a superscript [N] button in the label face that says what it opens", () => {
+  // 2026-11-30 (owner): the tag is a bookmark now — a violet ribbon with the note's number — not a mono "[N]". The number is drawn
+  // by CSS from `data-note-bookmark` (`content: attr(...)`), so the button holds no text a selection could read into a passage.
+  it("is a superscript bookmark button with the note's number, that says what it opens", () => {
     const html = renderToStaticMarkup(createElement(NoteTag, { n: 2, id: "h2" }));
     expect(html).toContain("<sup");
-    expect(html).toContain(">[2]<");
+    expect(html).toContain('data-note-bookmark="2"');
+    expect(html).toContain("after:content-[attr(data-note-bookmark)]");
+    expect(html).toMatch(/<button[^>]*><svg[^>]*aria-hidden="true"[^>]*><path[^>]*><\/path><\/svg><\/button>/);
+    expect(html).not.toContain("[2]");
     expect(html).toContain('aria-label="Open note 2"');
     expect(html).toContain('type="button"');
     expect(html).toContain("select-none");
   });
 
-  it("opens its sticky in the stack when pressed", () => {
-    const tree = NoteTag({ n: 2, id: "h2" }) as unknown as { props: { children: [string, { props: { onClick: () => void } }] } };
-    tree.props.children[1].props.onClick();
+  it("opens its sticky in the stack when pressed, level with the bookmark", () => {
+    const tree = NoteTag({ n: 2, id: "h2" }) as unknown as {
+      props: { children: [string, { props: { onClick: (event: { currentTarget: { getBoundingClientRect: () => { top: number } } }) => void } }] };
+    };
+    tree.props.children[1].props.onClick({ currentTarget: { getBoundingClientRect: () => ({ top: 240 }) } });
     expect(useWindows.getState().windows).toMatchObject([{ id: "h2", kind: "sticky", title: "Note 2" }]);
+    expect(useWindows.getState().origin).toBe(240);
   });
 });
 
@@ -176,13 +184,13 @@ describe("PaperBody — the tags after a passage", () => {
   const fullText: FullTextResult = { status: "ok", attempts: [], doc, sourceLink: { url: "https://example.org/p.pdf", kind: "pdf", label: "doi", rank: 1 } };
   const reading = buildReading(paper, fullText, new Date("2026-10-05T00:00:00.000Z"));
 
-  it("draws one [N] per sticky on a paragraph, in order, and none elsewhere", () => {
+  it("draws one bookmark per sticky on a paragraph, in order, and none elsewhere", () => {
     const noteAnchors = { [paragraphAnchor(0, 1)]: [{ id: "a", n: 1 }, { id: "b", n: 3 }] };
     const html = renderToStaticMarkup(createElement(PaperBody, { reading, noteAnchors }));
     expect(html.match(/aria-label="Open note \d+"/g)).toEqual(['aria-label="Open note 1"', 'aria-label="Open note 3"']);
     const second = html.slice(html.indexOf(`id="${paragraphAnchor(0, 1)}"`));
-    expect(second).toContain(">[1]<");
-    expect(html.slice(0, html.indexOf(`id="${paragraphAnchor(0, 1)}"`))).not.toContain("[1]");
+    expect(second).toContain('data-note-bookmark="1"');
+    expect(html.slice(0, html.indexOf(`id="${paragraphAnchor(0, 1)}"`))).not.toContain("data-note-bookmark");
   });
 
   it("changes nothing without anchors", () => {
