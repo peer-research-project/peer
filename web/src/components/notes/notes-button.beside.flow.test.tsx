@@ -17,9 +17,14 @@ vi.mock("react", async (importOriginal) => {
 });
 const navigation = vi.hoisted(() => ({ open: vi.fn(), inputs: vi.fn() }));
 vi.mock("./paper-notes", () => ({
-  usePaperNotes: (inputs: unknown) => {
+  usePaperNotes: (inputs: { openWindow?: () => void }) => {
     navigation.inputs(inputs);
-    return { ready: true, own: undefined, citing: [], open: navigation.open };
+    // As the real one: given a window opener, `open` opens the window and does not navigate.
+    const open = () => {
+      navigation.open();
+      inputs.openWindow?.();
+    };
+    return { ready: true, own: undefined, citing: [], open };
   },
 }));
 vi.mock("@/lib/reader/margin", async (importOriginal) => {
@@ -82,6 +87,8 @@ async function mountButton(variant: "edge" | "row", presses = 0): Promise<ReactN
 }
 
 beforeEach(() => {
+  navigation.open.mockClear();
+  navigation.inputs.mockClear();
   useWindows.setState({ windows: [], clock: 0, origin: null });
   useMarginStore.setState({ rect: MARGIN });
 });
@@ -124,12 +131,28 @@ describe("NotesButton feeds the tab its place (P11-14, A P11-19 C1)", () => {
     expect(html).not.toContain("left:");
   });
 
-  it("pressing the tab does not open a window over the reader", async () => {
-    const tree = await mountButton("edge", 1);
-    expect(viewOf(tree).props).toMatchObject({ variant: "edge", beside: false });
+  // Re-aimed (2026-11-30, the owner: notes open in a panel split off at the right of the text, never over it): where the shell has registered a
+  // margin, the press opens the notes window — a margin card, so the shell splits and the window stands in the panel beside the text — and a
+  // second press closes it. Below the shell (no margin) the press navigates to the note's page and opens no window.
+  it("in the shell, a press opens the notes window in the split panel and a second press closes it", async () => {
+    const once = await mountButton("row", 1);
+    expect(navigation.inputs.mock.lastCall?.[0]).toHaveProperty("openWindow");
+    expect(viewOf(once).props).toMatchObject({ variant: "row", expanded: true });
+    expect(markupOf(once)).toContain('aria-expanded="true"');
+    navigation.open.mockClear();
+
+    const twice = await mountButton("row", 2);
+    expect(viewOf(twice).props).toMatchObject({ expanded: false });
+    expect(markupOf(twice)).toContain('aria-expanded="false"');
+    expect(navigation.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("below the shell (no margin registered), a press navigates to the note's page and opens no window", async () => {
+    useMarginStore.setState({ rect: null });
+    const tree = await mountButton("row", 1);
     expect(markupOf(tree)).not.toContain("aria-expanded");
     expect(navigation.open).toHaveBeenCalled();
-    expect(navigation.inputs.mock.lastCall?.[0]).not.toHaveProperty("openWindow");
+    expect(navigation.inputs.mock.lastCall?.[0]).toHaveProperty("openWindow", undefined);
   });
 
   it("the phone's row is never beside anything, with a card standing or not", async () => {

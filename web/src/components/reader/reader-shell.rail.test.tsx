@@ -22,6 +22,7 @@ vi.mock("react", async (importOriginal) => {
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { stagedRuntime } from "@/test-support/staged-runtime";
 import { useMarginStore } from "@/lib/reader/margin";
+import { useWindows } from "@/lib/reader/windows";
 import { useReaderPanesStore } from "@/store/reader-panes";
 import { PaneDivider } from "./pane-divider";
 import { PEEK_CLOSE_MS, PEEK_OPEN_MS, ReaderShell } from "./reader-shell";
@@ -266,6 +267,74 @@ describe("the dividers write the reader's choice, once", () => {
     const [left] = open().look().dividers;
     expect(left.props.variable).toBe("--left-pane-w");
     expect(left.props.target).toBeDefined();
+  });
+});
+
+// 2026-11-30 (the owner: "和正文分屏，并且分屏界限可以进行左右拉动", as Claude's side panel): while a card of the margin's stack stands, the
+// shell is split — a margin track at the right of the text, its divider the reader drags — and when the last card closes, the text has the room again.
+describe("the split: a card opens a resizable panel beside the text", () => {
+  const sticky = { id: "note-1", kind: "sticky" as const, title: "Note 1" };
+  beforeEach(() => useWindows.setState({ windows: [], clock: 0, origin: null }));
+  afterEach(() => useWindows.setState({ windows: [], clock: 0, origin: null }));
+
+  it("with no card: no split, no margin track, only the left divider", () => {
+    useReaderPanesStore.setState({ leftPinned: true });
+    const page = open().look();
+    expect(page.shell.props["data-split"]).toBeUndefined();
+    expect(page.vars["--margin-w"]).toBe("0px");
+    expect(page.dividers.map((d) => d.props.pane)).toEqual(["left"]);
+    expect(page.all.find((e) => e.type === "aside")!.props["aria-hidden"]).toBe(true);
+  });
+
+  it("with a card: split, the margin at its default 360, a margin divider after the text that resizes the notes panel", () => {
+    useReaderPanesStore.setState({ leftPinned: true });
+    useWindows.getState().open(sticky);
+    const page = open().look();
+    expect(page.shell.props["data-split"]).toBe("");
+    expect(page.vars).toMatchObject({ "--left-pane-w": "320px", "--margin-w": "360px" });
+    const [left, margin] = page.dividers;
+    expect(page.dividers.map((d) => d.props.pane)).toEqual(["left", "margin"]);
+    expect(margin.props).toMatchObject({ variable: "--margin-w", label: "Resize notes panel", value: 360, room: { viewport: 1440, other: 320 } });
+    // Each divider is handed the room the other pane leaves, so the text keeps its 440 px.
+    expect(left.props.room).toEqual({ viewport: 1440, other: 360 });
+    expect(page.all.find((e) => e.type === "aside")!.props["aria-label"]).toBe("Notes panel");
+  });
+
+  it("opens when the first card opens on a page already open, and closes when the last card closes", () => {
+    useReaderPanesStore.setState({ leftPinned: true });
+    const page = open();
+    expect(page.look().shell.props["data-split"]).toBeUndefined();
+    stagedRuntime.event(() => useWindows.getState().open(sticky));
+    expect(page.look().shell.props["data-split"]).toBe("");
+    expect(page.look().vars["--margin-w"]).toBe("360px");
+    stagedRuntime.event(() => useWindows.getState().open({ id: "explain-window", kind: "explain", title: "Explain" }));
+    stagedRuntime.event(() => useWindows.getState().close("note-1"));
+    expect(page.look().shell.props["data-split"]).toBe("");
+    stagedRuntime.event(() => useWindows.getState().close("explain-window"));
+    expect(page.look().shell.props["data-split"]).toBeUndefined();
+    expect(page.look().vars["--margin-w"]).toBe("0px");
+    expect(page.look().dividers.map((d) => d.props.pane)).toEqual(["left"]);
+  });
+
+  it("the margin divider keeps the reader's width, and the next split opens at it", () => {
+    useReaderPanesStore.setState({ leftPinned: true });
+    useWindows.getState().open(sticky);
+    const page = open();
+    const margin = page.look().dividers.find((d) => d.props.pane === "margin")!;
+    stagedRuntime.event(() => call(margin.props.onCommit, 480));
+    expect(useReaderPanesStore.getState().marginWidth).toBe(480);
+    expect(page.look().vars["--margin-w"]).toBe("480px");
+    stagedRuntime.event(() => useWindows.getState().close("note-1"));
+    stagedRuntime.event(() => useWindows.getState().open(sticky));
+    expect(page.look().vars["--margin-w"]).toBe("480px");
+  });
+
+  it("in the narrowest shell (1024) the panel and the left pane give way so the text keeps its 440 px: 280 · 280", () => {
+    env.win.innerWidth = 1024;
+    useWindows.getState().open(sticky);
+    const page = open().look();
+    expect(page.state).toBe("pinned");
+    expect(page.vars).toMatchObject({ "--left-pane-w": "280px", "--margin-w": "280px" });
   });
 });
 

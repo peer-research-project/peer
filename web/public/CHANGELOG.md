@@ -10,6 +10,12 @@ Notes stay beside the paper, and the upload buttons are easy to read.
   Take notes: a numbered note opens at the right of the text and you write in it
   at once. It no longer leaves the page for the notes page. What you write is
   saved in the paper's notes as you type.
+- **Notes open in a panel beside the paper, and you can resize it.** On a wide
+  screen, Take notes, a note's bookmark and the Notes button no longer lay a
+  card over the text. The page splits in two: the paper on the left, your notes
+  in their own panel on the right. Drag the line between them to make the panel
+  wider or narrower; Peer remembers the width. Close the last note and the paper
+  takes the whole width again. On a phone, Notes still opens the notes page.
 - **A bookmark marks every passage you took a note on.** A small violet bookmark
   with the note's number stands after those words. Press it to open that note
   again, level with the passage.

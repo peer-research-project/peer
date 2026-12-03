@@ -63,6 +63,22 @@
   height: 1px;
   pointer-events: none;
 }
+/* 2026-11-30 (owner): the split. While a card stands (`reader-shell.tsx`, `data-split`), the margin is a real track at the right of the
+   text, `--margin-w` wide, with a divider the reader drags; the cards stand in it, beside the text, never over it. Its faint ground
+   marks it as its own pane, as Claude's side panel is. */
+.reader-shell[data-split] {
+  grid-template-columns: var(--left-w) 12px minmax(0, 1fr) 12px var(--margin-w, 360px);
+}
+.reader-shell[data-split] > .reader-margin {
+  position: relative;
+  right: auto;
+  top: auto;
+  width: auto;
+  height: auto;
+  align-self: stretch;
+  min-height: calc(100vh - 3rem);
+  background: color-mix(in srgb, var(--color-bg-secondary) 55%, transparent);
+}
 .reader-left [data-pane-title] {
   font-size: 24px;
   line-height: 1.2;

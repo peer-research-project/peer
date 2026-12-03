@@ -21,14 +21,20 @@
 // What it does is the band's old `open()` (`paper-notes.tsx`): the paper's own notes, made the
 // first time with the paper's title and your sticky notes (P10-09e: nothing else is placed in it).
 //
-// Both variants navigate to the note's page, keeping the reading view clear.
+// 2026-11-30 (the owner: notes open at the right of the text, split from it, the boundary draggable): where the reader's shell stands
+// (from 1024 css px: it has registered a margin, `useMarginRect()`), a press opens the paper's whole note as the notes window
+// (`notes-window.tsx`, P10-09b) in the right-hand panel the shell splits off for it, and a second press closes it. Below the shell (a
+// phone, a narrow window) it navigates to the note's page, as it did; so does the window's own "Open as page".
 
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { Paper } from "@/types";
 import type { QuestionAnswers } from "@/lib/papers/report";
 import { IconBook } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import { useMarginRect } from "@/lib/reader/margin";
 import { useWindows } from "@/lib/reader/windows";
+import { NotesWindow } from "./notes-window";
 import { usePaperNotes } from "./paper-notes";
 
 /** "Notes" until the paper has a note of its own; then it says what a press does. */
@@ -93,10 +99,13 @@ export function NotesButtonView({
   beside = false,
   marginLeft,
   onOpen,
+  expanded,
 }: {
   variant: "edge" | "row";
   /** The paper already has a note of its own. */
   has: boolean;
+  /** The row only, where it opens the notes window: whether the window stands (a press closes it). Absent where it navigates. */
+  expanded?: boolean;
   /** A card stands in the margin (the explain card, a sticky, the notes window): the edge tab stands beside it, not under it. */
   beside?: boolean;
   /** The margin's left edge in the window's pixels, where a shell has registered one; else the cards stand at the right edge, 360 px wide. */
@@ -111,6 +120,7 @@ export function NotesButtonView({
       <button
         type="button"
         data-reader-notes=""
+        {...(expanded === undefined ? {} : { "aria-expanded": expanded })}
         onClick={onOpen}
         className={cn(
           "reader-action",
@@ -161,10 +171,14 @@ export function NotesButton({
   /** P2-05: the report's answers to them. */
   forYourQuestions?: readonly QuestionAnswers[];
 }) {
-  // Both desktop and mobile open the note on its own page. usePaperNotes
-  // remembers the reader's place so returning to the paper restores it.
-  const { ready, own, open } = usePaperNotes({ paper, questions, forYourQuestions });
   const rect = useMarginRect();
+  // Where the shell stands (it has registered a margin) the press opens the notes window in the panel beside the text; below it, the
+  // note's page — `usePaperNotes` then remembers the reader's place so returning to the paper restores it.
+  const inShell = rect !== null;
+  const [shown, setShown] = useState(false);
+  // The shell went (the window narrowed below 1024): the window goes with it, and does not come back by itself.
+  if (!inShell && shown) setShown(false);
+  const { ready, own, open } = usePaperNotes({ paper, questions, forYourQuestions, openWindow: inShell ? () => setShown(true) : undefined });
   const standing = useWindows((s) => s.windows.length > 0);
   if (!ready) return null;
   return (
@@ -174,8 +188,11 @@ export function NotesButton({
         has={own !== undefined}
         beside={variant === "edge" && standing}
         marginLeft={rect?.left}
-        onOpen={open}
+        onOpen={inShell && shown ? () => setShown(false) : open}
+        {...(inShell ? { expanded: shown } : {})}
       />
+      {/* A fixed card of the margin: mounted at the document's top level, outside Fit's zoomed page, as the other cards are (`lib/reader/margin.ts`). */}
+      {inShell && shown && typeof document !== "undefined" && createPortal(<NotesWindow paper={paper} onClose={() => setShown(false)} />, document.body)}
     </>
   );
 }

@@ -130,7 +130,8 @@ export interface PaneRequest {
   margin?: number;
   /** Whether the reader pinned the left pane. Absent on a first visit: pinned (ruling §1h.115 item 4). */
   leftPinned?: boolean;
-  /** A reader can omit the reserved margin and let tools float over the page. */
+  /** Whether the margin is a track. False while no card stands: the shell is then the left pane and the text alone (`reader-shell.tsx`,
+   *  the split opens with the first card and closes with the last). Absent: a track, as P11-10 drew it. */
   hasMargin?: boolean;
 }
 
