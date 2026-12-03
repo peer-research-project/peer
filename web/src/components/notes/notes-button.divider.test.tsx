@@ -213,14 +213,16 @@ const withCard = (layout: Layout, has: boolean) =>
     : view({ has, beside: false, marginLeft: layout.rect.left, bandTop: layout.rect.top });
 
 describe("the constants this test stands on are what the shell has (P12-89 E5)", () => {
-  it("the left divider and single reading column remain while the margin is an overlay anchor", () => {
+  // 2026-11-30 (the owner's split, merged): with no card the shell is the left pane and one reading column and the margin is the overlay
+  // anchor, hidden from assistive tech; while a card stands the margin is the "Notes panel" track (`reader-shell.rail.test.tsx` holds that).
+  it("with no card the left divider and single reading column remain and the margin is an overlay anchor", () => {
     const grid = /\.reader-shell \{[^}]*grid-template-columns:\s*([^;]+);/.exec(CSS)?.[1].trim();
 
     expect(DIVIDER_PX).toBe(12);
     expect(grid).toBe("var(--left-w) 12px minmax(0, 1fr)");
     const shell = read("src/components/reader/reader-shell.tsx");
     expect(shell).toContain('pane="left"');
-    expect(shell).toContain('className="reader-margin" data-reader-margin="" aria-hidden="true"');
+    expect(shell).toContain('className="reader-margin" data-reader-margin="" {...(split ? { "aria-label": "Notes panel" } : { "aria-hidden": true })}');
     expect(read("src/components/reader/pane-divider.tsx")).toContain('className="reader-divider"');
   });
 

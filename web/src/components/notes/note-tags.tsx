@@ -132,23 +132,40 @@ export function passageSegments(text: string, spots: readonly AnchorSpot[]): Pas
 /** U+2060, which allows no line break on either side of it. */
 const WORD_JOINER = "\u2060";
 
+/** The bookmark's ribbon, drawn filled in the reader's violet. */
+function BookmarkGlyph() {
+  return (
+    <svg aria-hidden="true" width="10" height="13" viewBox="0 0 12 15" className="shrink-0" fill="currentColor">
+      <path d="M1 1.6C1 .9 1.6.3 2.3.3h7.4c.7 0 1.3.6 1.3 1.3v12.6L6 11.1l-5 3.1V1.6Z" />
+    </svg>
+  );
+}
+
 /**
- * The reference tag after a passage: [N], opens sticky N. P11-09: `ink`, given when the tag stands inside a highlight, is the
- * colour of its words there — the tag's own muted ink is not made for a bright highlight behind it. Without it, as it was.
+ * The bookmark after a passage the reader took a note on: a small violet ribbon with the note's number, which opens sticky N
+ * at the right of the text, level with the bookmark (2026-11-30, the owner: the passage shows it has a note, and a press opens
+ * the note again). It was a quiet "[N]" in mono before. The number is drawn by CSS (`content: attr(...)`), not written as text,
+ * so a selection running across the bookmark never reads it into the passage (P10-24); the button's name is its `aria-label`.
+ * P11-09: `ink`, given when the tag stands inside a highlight, is the colour of its words there — the bookmark takes it, so it
+ * reads on the highlight behind it.
  */
 export function NoteTag({ n, id, ink }: { n: number; id: string; ink?: string }) {
   return (
-    <sup className="ml-0.5 select-none whitespace-nowrap align-super">
-      {/* P10-20: a word joiner before the tag — no line break between the last marked word and the tag, so a line never opens with "[2]". */}
+    <sup className="ml-1 select-none whitespace-nowrap align-[0.3em] text-[1em] leading-none">
+      {/* P10-20: a word joiner before the tag — no line break between the last marked word and the tag, so a line never opens with the bookmark. */}
       {WORD_JOINER}
       <button
         type="button"
         aria-label={`Open note ${n}`}
-        onClick={() => useWindows.getState().open({ id, kind: "sticky", title: stickyTitle(n) })}
-        className="select-none px-px font-mono text-meta leading-none text-text-muted underline-offset-2 hover:text-heading hover:underline"
+        title={`Note ${n} — open it`}
+        data-note-bookmark={n}
+        onClick={(event) =>
+          useWindows.getState().open({ id, kind: "sticky", title: stickyTitle(n), anchorTop: event.currentTarget.getBoundingClientRect().top })
+        }
+        className="inline-flex cursor-pointer select-none items-center gap-[3px] rounded-[5px] bg-[color-mix(in_srgb,#a78bc8_32%,var(--color-surface))] px-[5px] py-[3px] font-sans text-[12px] font-semibold leading-none text-[color:color-mix(in_srgb,#a78bc8_55%,var(--color-heading))] transition-colors after:content-[attr(data-note-bookmark)] hover:bg-[color-mix(in_srgb,#a78bc8_42%,var(--color-surface))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#a78bc8]"
         {...(ink ? { style: { color: ink } } : {})}
       >
-        {`[${n}]`}
+        <BookmarkGlyph />
       </button>
     </sup>
   );

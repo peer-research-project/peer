@@ -13,6 +13,12 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("./paper-notes", () => ({
   usePaperNotes: ({ openWindow }: { openWindow?: () => void }) => ({ ready: true, own: undefined, citing: [], open: () => openWindow?.() }),
 }));
+// 2026-11-30 (the owner's split): in the shell the press opens the notes window, portalled to the body. There is no body in this runtime (the page
+// is a stub that must not be read), so the portal hands back its child, and the window shows in the tree the test inspects.
+vi.mock("react-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-dom")>();
+  return { ...actual, createPortal: (child: unknown) => child };
+});
 vi.mock("@/lib/reader/margin", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/reader/margin")>();
   return { ...actual, useMarginRect: () => actual.useMarginStore.getState().rect };
@@ -33,6 +39,7 @@ import { EXPLAIN_WINDOW_ID, NOTES_WINDOW_ID, useWindows, type FloatingWindow } f
 import { legendHeightPx } from "@/components/reader/explain-dock";
 import type { Paper } from "@/types";
 import { EDGE_TAB_DIVIDER_CLEAR_PX, NotesButton, NotesButtonView } from "./notes-button";
+import { NotesWindow } from "./notes-window";
 
 const paper: Paper = {
   id: "openalex:W1", title: "Seaweed mulch and soil water", authors: [], relevanceReason: "", venue: "", source: "other",
@@ -183,10 +190,15 @@ describe("NotesButton stands the tab left of the margin divider's strip, in ever
     expect(html).not.toContain("left:");
   });
 
-  it("navigation leaves the tab on the window edge without a floating card", async () => {
+  // Re-aimed (2026-11-30, the owner: notes open in the panel split off beside the text): in the shell the tab's press opens the notes window in
+  // the split panel and a second press closes it; after the two no window stands, and the tab is on the window's edge again.
+  it("in the shell a press opens the notes window and a second closes it, leaving the tab on the window edge", async () => {
     useMarginStore.setState({ rect: marginAt(1024) });
-    const tree = await mountButton(2);
+    const once = await mountButton(1);
+    expect(elements(once).some((el) => el.type === NotesWindow)).toBe(true);
 
+    const tree = await mountButton(2);
+    expect(elements(tree).some((el) => el.type === NotesWindow)).toBe(false);
     expect(viewOf(tree).props).toMatchObject({ beside: false });
     expect(classesOf(markupOf(tree))).toContain("right-0");
   });

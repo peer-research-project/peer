@@ -6,7 +6,7 @@
 // Same shape as `UploadConsentDialog` (native <dialog>, no new deps).
 
 import { useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
+import "./upload-cta.css";
 
 export function UploadMatchConfirmDialog({ targetTitle, extractedTitle, onConfirm, onCancel }: {
   targetTitle: string; extractedTitle: string; onConfirm: () => void; onCancel: () => void;
@@ -21,8 +21,9 @@ export function UploadMatchConfirmDialog({ targetTitle, extractedTitle, onConfir
         Attach to &ldquo;{targetTitle}&rdquo;? The PDF&rsquo;s own title reads &ldquo;{extractedTitle}&rdquo;.
       </p>
       <div className="mt-5 flex justify-end gap-2">
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button tone="primary" onClick={onConfirm}>This is the right paper</Button>
+        {/* 2026-11-30 (owner): the upload window's buttons, as the consent dialog's — dark words on a light ground. */}
+        <button type="button" className="peer-upload-cta-quiet" onClick={onCancel}>Cancel</button>
+        <button type="button" className="peer-upload-cta" onClick={onConfirm}>This is the right paper</button>
       </div>
     </dialog>
   );

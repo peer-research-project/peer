@@ -8,8 +8,8 @@ import { UploadConsentDialog } from "./upload-consent-dialog";
 import { UploadMatchConfirmDialog } from "./upload-match-confirm-dialog";
 import { UPLOAD_RIGHTS_VERSION } from "@/lib/papers/upload-policy";
 import { useProfileStore } from "@/store/profile";
-import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import "./upload-cta.css";
 import { useUploadsAvailable, uploadsReady, type UploadsAvailability } from "@/lib/papers/use-uploads-available";
 import { supabase } from "@/lib/supabase/client";
 
@@ -251,14 +251,11 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
           const file = event.dataTransfer.files?.[0];
           if (file) chooseFile(file);
         }}
-        className={targetPaper ? cn(
-          // A paper's page: one more row of the decision's command stack
-          // (`reader/reader-commands.tsx`) — the same height, edge and mono —
-          // drawn dashed, because it is a place to drop a file, not a verdict.
-          buttonVariants({ tone: "ghost", size: "lg" }),
-          "reader-action w-full justify-start gap-2 px-3 border border-dashed border-border-strong text-text-muted hover:border-text-faint [@media(hover:none)]:min-h-11",
-          isDragOver && "border-accent text-heading",
-        ) : cn("peer-write inline-flex min-h-11 md:min-h-8 items-center px-3 text-left disabled:opacity-50", isDragOver && "opacity-75")}
+        {...(targetPaper && isDragOver ? { "data-drag-over": "" } : {})}
+        // A paper's page: a full-width row in the left pane. 2026-11-30 (owner): it wears the masthead's
+        // "upload pdf paper to deep read" button — a soft violet ground with dark words — not the grey
+        // dashed row it was (`upload-cta.css`; a dragged PDF draws a dashed ring there).
+        className={targetPaper ? "peer-upload-cta peer-upload-cta-row" : cn("peer-write inline-flex min-h-11 md:min-h-8 items-center px-3 text-left disabled:opacity-50", isDragOver && "opacity-75")}
       >
         {/* 6-01: the whole square grows on hover now, not just the glyph —
             so the black square and the glyph swell together at one ratio.

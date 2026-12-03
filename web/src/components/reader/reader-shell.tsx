@@ -8,15 +8,27 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useKeepPlace } from "@/lib/reader/keep-place";
 import { useKeepSelection } from "@/lib/reader/keep-selection";
 import { registerMargin } from "@/lib/reader/margin";
+import { useWindows } from "@/lib/reader/windows";
 import { useReaderPanesStore } from "@/store/reader-panes";
 import { READING_SCALE_STEPS, useReadingPrefsStore } from "@/store/reading-prefs";
 import { PaneDivider } from "./pane-divider";
 import { fitPanes, readingCentreDragMinimum, readingCentreMinimum } from "./pane-layout";
 
-// The reader uses a resizable left sidebar and one reading column. The invisible,
-// fixed anchor is measured only to position tools as overlays when requested;
-// it never reserves a third column. The left sidebar can still be pinned,
-// collapsed or peeked without remounting the reading content.
+// The reader uses a resizable left sidebar and one reading column. The left sidebar can be pinned, collapsed or peeked without
+// remounting the reading content.
+//
+// The split (2026-11-30, the owner: "和正文分屏，并且分屏界限可以进行左右拉动", as Claude's own side panel): while any card of the
+// margin's stack stands — a sticky note, the notes window, Explain, a highlight's card, a figure (`useWindows`) — the shell is split:
+// a third grid track at the right, the margin, sized by the reader (`--margin-w`, kept in `store/reader-panes.ts`), with a divider
+// between it and the paper's text that the reader drags (or moves with the arrow keys). The cards stand in that track (`registerMargin`
+// measures it; `MarginCard` takes its left and width), so they sit BESIDE the text, never over it. When the last card closes the track
+// goes and the text has the room again. The text re-flows once on each change, and `useKeepPlace` keeps the paragraph at the top in place.
+//
+//   no card    grid-template-columns: var(--left-w) 12px minmax(0, 1fr)
+//   a card     grid-template-columns: var(--left-w) 12px minmax(0, 1fr) 12px var(--margin-w)     (`[data-split]`)
+//
+// With no card the margin is a non-layout anchor at the window's right edge (`reader-compact.css`), measured only so the selection's
+// actions can stand there.
 
 /** The left pane's id: what the rail's button and the divider control. */
 export const LEFT_PANE_ID = "reader-left-pane";
@@ -45,6 +57,10 @@ export interface ReaderShellProps {
 }
 
 export type LeftState = "pinned" | "rail" | "peek";
+
+/** Whether any card of the margin's stack stands: the shell is split while one does. */
+const hasCards = () => useWindows.getState().windows.length > 0;
+const noCards = () => false;
 
 function subscribeResize(onChange: () => void) {
   window.addEventListener("resize", onChange);
@@ -103,7 +119,13 @@ export function ReaderShell({ left, centre, header, keepReadingPlace = true, sid
   // The reader's saved choice. The server snapshot is the store's INITIAL state, never the live one: the stores load after mount
   // (`skipHydration`, <StoreHydrator/>), and a hydrating render that already saw the loaded widths would not match the markup.
   const saved = useSyncExternalStore(useReaderPanesStore.subscribe, useReaderPanesStore.getState, useReaderPanesStore.getInitialState);
-  const fit = fitPanes({ viewport, left: saved.leftWidth, leftPinned: saved.leftPinned, hasMargin: false });
+  // Split while a card of the margin's stack stands (see the head of this file). Read as the panes' store is, through `useSyncExternalStore`;
+  // the server render has no card (a reload closes every window), so its snapshot is unsplit. Only the side-by-side shell splits: in one
+  // column (`side` false: the window is narrower than the panes need) the cards stand in the band at the window's foot, as they did.
+  const cards = useSyncExternalStore(useWindows.subscribe, hasCards, noCards);
+  const split = side && cards;
+  // While split the centre keeps the reading budget for this step, and a width the reader dragged may take it to the drag floor (P12-95).
+  const fit = fitPanes({ viewport, centreMinimum, centreDragMinimum, left: saved.leftWidth, margin: saved.marginWidth, leftPinned: saved.leftPinned, hasMargin: split });
 
   const [peeking, setPeeking] = useState(false);
   // A pane that is pinned does not peek: forgotten at once, so that folding it again does not open it.
@@ -236,7 +258,7 @@ export function ReaderShell({ left, centre, header, keepReadingPlace = true, sid
   return (
     <div ref={grid} className={side ? "reader-shell" : "mx-auto max-w-[760px] px-5 sm:px-6"}
       data-reader-shell={side ? "" : undefined} data-reader-one-column={side ? undefined : ""}
-      data-left-state={side ? state : undefined} style={side ? style : undefined}>
+      data-left-state={side ? state : undefined} {...(split ? { "data-split": "" } : {})} style={side ? style : undefined}>
       {side ? <div key="left" ref={cell} className="reader-left-cell" data-reader-left-cell="" onPointerEnter={onCellEnter} onPointerLeave={onCellLeave}>
         <button
           ref={rail}
@@ -307,7 +329,7 @@ export function ReaderShell({ left, centre, header, keepReadingPlace = true, sid
         <PaneDivider
           pane="left"
           value={fit.left}
-          room={{ viewport, other: 0 }}
+          room={{ viewport, other: fit.margin }}
           target={grid}
           variable="--left-pane-w"
           label="Resize left panel"
@@ -322,7 +344,19 @@ export function ReaderShell({ left, centre, header, keepReadingPlace = true, sid
           {centre}
         </div>
       </div>
-      <aside ref={margin} id={MARGIN_ID} className="reader-margin" data-reader-margin="" aria-hidden="true" />
+      {split && (
+        <PaneDivider
+          pane="margin"
+          value={fit.margin}
+          room={{ viewport, other: fit.leftTrack, centreMinimum: centreDragMinimum }}
+          target={grid}
+          variable="--margin-w"
+          label="Resize notes panel"
+          controls={MARGIN_ID}
+          onCommit={(width) => useReaderPanesStore.getState().setMarginWidth(width)}
+        />
+      )}
+      <aside ref={margin} id={MARGIN_ID} className="reader-margin" data-reader-margin="" {...(split ? { "aria-label": "Notes panel" } : { "aria-hidden": true })} />
     </div>
   );
 }

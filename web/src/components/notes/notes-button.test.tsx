@@ -232,11 +232,27 @@ describe("P10-09b — the edge tab opens the window, the row still navigates", (
     expect(direct).toBe(first.id);
   });
 
-  it("the desktop and phone entry navigate to the notes page", () => {
+  // Re-aimed (2026-11-30, the owner: notes open in the panel split off at the right of the text, its boundary draggable): where the shell
+  // stands (a margin is registered) the press opens the notes window — a margin card, so the shell splits for it — and a second press
+  // closes it; below the shell (no margin) it navigates to the note's page as before. The window is portalled to the body: the row stands
+  // inside Fit's zoomed page, and a fixed card under a `zoom` ancestor would be scaled.
+  it("in the shell the entry opens the notes window in the split panel; below it, the entry navigates to the notes page", () => {
     const src = readFileSync(resolve(process.cwd(), "src/components/notes/notes-button.tsx"), "utf8");
-    expect(src).not.toContain("<NotesWindow");
-    expect(src).toContain("usePaperNotes({ paper, questions, forYourQuestions })");
-    expect(src).toContain("onOpen={open}");
+    // Only a side margin is the shell: the foot band (`presentation: "bottom"`, a phone or one column, P12-77/P12-79) navigates.
+    expect(src).toContain('const inShell = rect !== null && rect.presentation !== "bottom";');
+    expect(src).toContain("openWindow: inShell ? () => setShown(true) : undefined");
+    expect(src).toContain("onOpen={inShell && shown ? () => setShown(false) : open}");
+    expect(src).toContain("createPortal(<NotesWindow paper={paper} onClose={() => setShown(false)} />, document.body)");
+    expect(src).toContain("if (!inShell && shown) setShown(false);");
+  });
+
+  it("the row says whether the window stands only where it opens one", () => {
+    const shut = renderToStaticMarkup(createElement(NotesButtonView, { variant: "row", has: true, expanded: false, onOpen: () => {} }));
+    expect(shut).toContain('aria-expanded="false"');
+    const open = renderToStaticMarkup(createElement(NotesButtonView, { variant: "row", has: true, expanded: true, onOpen: () => {} }));
+    expect(open).toContain('aria-expanded="true"');
+    const phone = renderToStaticMarkup(createElement(NotesButtonView, { variant: "row", has: true, onOpen: () => {} }));
+    expect(phone).not.toContain("aria-expanded");
   });
 
   it("the tab stands beside another open card without implying an expanded note", () => {

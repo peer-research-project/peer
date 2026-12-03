@@ -60,7 +60,7 @@ const slice = (html: string, open: RegExp, close: string) => {
 const headingHtml = (html: string, k = 0) => slice(html, new RegExp(`<h3 [^>]*id="${paragraphAnchor(k, reading.body[k].paragraphs.length)}"`), "</h3>");
 const captionHtml = (html: string, k: number) => slice(html, new RegExp(`<figure [^>]*id="${CAPTION_ID(k)}"`), "</figure>");
 const figcaption = (html: string, k: number) => slice(captionHtml(html, k), /<figcaption/, "</figcaption>");
-const TAG = (n: number) => `<sup[^>]*>⁠<button[^>]*aria-label="Open note ${n}"[^>]*>\\[${n}\\]</button></sup>`;
+const TAG = (n: number) => `<sup[^>]*>⁠<button[^>]*aria-label="Open note ${n}"[^>]*data-note-bookmark="${n}"[^>]*><svg[^>]*><path[^>]*></path></svg></button></sup>`; // 2026-11-30: a bookmark, its number drawn by CSS
 
 it("the reading under test is the one the cases below describe", () => {
   expect(reading.body.map((s) => s.heading)).toEqual(["1 Introduction", "2 Methods of the tidal survey"]);

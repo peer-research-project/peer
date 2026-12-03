@@ -18,7 +18,9 @@ function wiringProblems(page: string, body: string, editor: string): string[] {
   has(p, "useTakeNote(", "the page has no take-note action");
   // P10-09f: the take-note action is handed the body, so the anchor records where in the paragraph the words stand.
   // P11-17b (re-aimed): the highlight action is handed the body too, so the string alone no longer says whose it is — the take-note call is pinned whole.
-  has(p, "const takeNote = useTakeNote({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onCreated: openNotes, onUnavailable: (reason) => showToast(reason) });", "the take-note action is not handed the body (the anchor would record no range)");
+  // 2026-11-30 (owner): Take notes opens the sticky at the right of the text again — no `onCreated`, which sent the reader to the notes page instead.
+  // A passage that cannot be noted is said in the reader's toast (`onUnavailable`, from main's P12 work).
+  has(p, "const takeNote = useTakeNote({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onUnavailable: (reason) => showToast(reason) });", "the take-note action is not handed the body (the anchor would record no range), it leaves the page instead of opening the sticky, or it does not say why a passage cannot be noted");
   if (p.split("<SelectionToolbar").length - 1 !== 1) problems.push("the selection buttons are not mounted exactly once");
   // P11-13 (rule 3): the `n` key takes notes on the selection the page holds, as `e` explains it; P11-17b (rule 1, re-aimed): `h` highlights it.
   has(p, "...(hasBody ? selectionActions(() => explainTarget, { note: takeNote, highlight }) : {}),", "the n and h keys are not registered with the selection's take-note and highlight actions");
@@ -51,6 +53,9 @@ describe("the page's wiring of the selection buttons and the sticky notes", () =
       ["anchors", () => wiringProblems(page.replace("noteAnchors={noteAnchors}", ""), body, editor)],
       ["tag", () => wiringProblems(page, body.replaceAll("<NoteTag", "<Nothing"), editor)],
       ["place", () => wiringProblems(page.replace("body: reading?.body", "body: undefined"), body, editor)],
+      ["notes page", () => wiringProblems(page.replace("body: reading?.body, onUnavailable:", "body: reading?.body, onCreated: openNotes, onUnavailable:"), body, editor)],
+      // The first such call on the page is the take-note action's (the highlight action's, alike, comes after it).
+      ["toast", () => wiringProblems(page.replace("body: reading?.body, onUnavailable: (reason) => showToast(reason) });", "body: reading?.body });"), body, editor)],
       ["square", () => wiringProblems(page, body, editor.replaceAll("AnchorLink", "Nothing"))],
     ];
     for (const [name, run] of cases) expect(run().length, name).toBeGreaterThan(0);
