@@ -72,6 +72,8 @@ export const MODEL_RETRY = {
   /** Under the question bar, where a lone "Submitted" would otherwise stand. */
   questionUnanswered: "The model did not finish this answer.",
   tryAgain: "Try again",
+  /** Ruling 18 (round 4): a question the model's reply holds no usable entry for. */
+  notAnswered: "The model did not answer this question.",
 } as const;
 
 /** Under a block Peer wrote with no sentence of the paper to show for it. */

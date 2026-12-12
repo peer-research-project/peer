@@ -91,8 +91,8 @@ import {
   FigureRegistry,
   pickRelated,
 } from "@/components/reader/report-sections";
-import { ForYourQuestions } from "@/components/reader/for-your-questions";
-import { ModelRetry } from "@/components/reader/model-retry";
+import { ForYourQuestions, unansweredQuestions } from "@/components/reader/for-your-questions";
+import { ModelRetry, UnansweredQuestions } from "@/components/reader/model-retry";
 import { ReadingQuality } from "@/components/reader/reading-quality";
 import { NextRow } from "@/components/reader/next-row";
 import { LoadingMat } from "@/components/reader/loading-mat";
@@ -1449,6 +1449,8 @@ function Reader({
   const answers = report?.forYourQuestions ? <ForYourQuestions report={report} map={reading.map} /> : null;
   // 2-B5-04: a model that was asked and did not finish leaves a retry beside the question bar, never a lone "Submitted".
   const modelRetry = model.failed ? <ModelRetry hasQuestion={settledQuestions(asked).length > 0} onRetry={model.retry} /> : null;
+  // Ruling 18 (round 4): a valid reply with no usable entry for a question the reader asked: the question, the plain line, "Try again".
+  const unanswered = !model.failed ? unansweredQuestions(report, settledQuestions(asked)) : [];
   // Under "Paper digestion": the map and the body. Under "Summary" (and on a paper with no body,
   // which has no tabs): the abstract and the report's blocks.
   const digestion = hasBody && tab === "digestion";
@@ -1601,6 +1603,7 @@ function Reader({
                 question field above them is not. The wrapper is here, not in `for-your-questions.tsx`, where the answers are laid out. */}
             <div data-explain-source="answer" className="contents">{answers}</div>
             {modelRetry}
+            <UnansweredQuestions questions={unanswered} onRetry={model.retry} />
             <div ref={commonEndRef} aria-hidden className="h-px" />
           </>
         ) : undefined}

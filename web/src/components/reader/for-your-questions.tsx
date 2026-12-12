@@ -76,6 +76,21 @@ function verdict(question: QuestionAnswers): string {
   }
 }
 
+const norm = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+
+/** Ruling 18 (round 4): the reader's questions a deep report holds no usable entry for — the field missing, an empty
+ * array, an entry whose verdict the schema does not name (the sanitizer drops it), or one of two questions left out.
+ * An entry carries the request's own question text, so the match is by that text. Only a deep report is judged:
+ * the questions ride a deep request alone. Same for an old cached report: the cache key names the question set. */
+export function unansweredQuestions(
+  report: Pick<PaperReport, "forYourQuestions" | "depth"> | null | undefined,
+  asked: readonly string[],
+): string[] {
+  if (!report || report.depth !== "deep") return [];
+  const answered = new Set((report.forYourQuestions ?? []).map((entry) => norm(entry.question)));
+  return asked.slice(0, 5).filter((question) => norm(question).length > 0 && !answered.has(norm(question)));
+}
+
 /** The panel the control opens; one per page. */
 const PANEL_ID = "ask-answers-panel";
 

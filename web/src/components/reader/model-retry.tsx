@@ -27,3 +27,26 @@ export function ModelRetry({
     </div>
   );
 }
+
+/** Ruling 18 (round 4): the reader asked, the model's reply was valid, and it holds no usable entry for these
+ * questions. Each is shown with the plain line, then the same "Try again" the failure path offers. Never an answer. */
+export function UnansweredQuestions({ questions, onRetry }: { questions: readonly string[]; onRetry: () => void }) {
+  if (questions.length === 0) return null;
+  return (
+    <div data-unanswered-questions="" role="status" className="mt-4 space-y-3">
+      {questions.map((question, index) => (
+        <div key={`${index}:${question}`}>
+          <p className="font-reading text-lead leading-[1.6] text-heading reading-justify">{question}</p>
+          <p className="font-mono text-caption text-text-muted mt-2">{MODEL_RETRY.notAnswered}</p>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={onRetry}
+        className="annotation rounded-full bg-action-orange px-4 py-2 text-action-foreground transition-colors hover:bg-action-orange-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action-focus [@media(hover:none)]:min-h-11"
+      >
+        {MODEL_RETRY.tryAgain}
+      </button>
+    </div>
+  );
+}
