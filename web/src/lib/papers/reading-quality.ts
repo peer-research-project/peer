@@ -4,8 +4,7 @@
 // page shows it as a picture) and C3 (`UNREADABLE_GLYPH`, the marker where a character could not be read).
 import { UNREADABLE_GLYPH } from "@/lib/text/unreadable";
 
-export const SCAN_NOTICE =
-  "Scanned copy: the text was read by old OCR software and may contain mistakes. Equations are shown as pictures.";
+export const SCAN_NOTICE_BASE = "Scanned copy: the text was read by old OCR software and may contain mistakes.";
 export const ORIGINAL_PAGES_LINK = "Original pages";
 /** The anchor G3's "Original pages" control carries. The link is drawn only where this id exists on the page. */
 export const ORIGINAL_PAGES_ANCHOR = "original-pages";
@@ -19,6 +18,16 @@ export interface QualityInput {
 function pictured(equation: object): boolean {
   const e = equation as { page?: unknown; box?: unknown };
   return typeof e.page === "number" && Array.isArray(e.box) && e.box.length === 4;
+}
+
+/** Ruling 17 (round 4): the scan notice says what is true of THIS reading's equations. "Equations are shown as
+ *  pictures" only when every equation has a picture box; some without one: it says so, and points to "Original pages"
+ *  only where the paper offers them (`linkable`); a paper with no equations says nothing about them. */
+export function scanNotice(reading: QualityInput | null | undefined, linkable = false): string {
+  const equations = (reading?.body ?? []).flatMap((section) => section.equations ?? []);
+  if (equations.length === 0) return SCAN_NOTICE_BASE;
+  if (equations.every(pictured)) return `${SCAN_NOTICE_BASE} Equations are shown as pictures.`;
+  return `${SCAN_NOTICE_BASE} Some equations could not be cut out of the page${linkable ? `; see ${ORIGINAL_PAGES_LINK}` : ""}.`;
 }
 
 /** The parts of the quiet line, in order; empty for a clean paper. */

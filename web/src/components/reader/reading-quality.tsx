@@ -9,7 +9,7 @@ import {
   ORIGINAL_PAGES_ANCHOR,
   ORIGINAL_PAGES_LINK,
   readingQualityLine,
-  SCAN_NOTICE,
+  scanNotice,
   type QualityInput,
 } from "@/lib/papers/reading-quality";
 
@@ -31,12 +31,24 @@ export function ReadingQuality({ reading }: { reading: QualityInput | null | und
   const line = readingQualityLine(reading);
   const linkable = useAnchorPresent(ORIGINAL_PAGES_ANCHOR);
   if (!scanned && !line) return null;
+  const notice = scanNotice(reading, linkable);
+  // Ruling 17: when the notice itself says "see Original pages", that phrase is the link; otherwise the link follows.
+  const inline = linkable && notice.includes(`; see ${ORIGINAL_PAGES_LINK}`);
+  const [head] = inline ? notice.split(ORIGINAL_PAGES_LINK) : [notice];
   return (
     <div data-reading-quality="" className="mt-3 space-y-1">
       {scanned && (
         <p data-scan-notice="" className="max-w-[60ch] text-body-sm leading-relaxed text-text-muted">
-          {SCAN_NOTICE}
-          {linkable && (
+          {inline ? head : notice}
+          {inline && (
+            <>
+              <a href={`#${ORIGINAL_PAGES_ANCHOR}`} className="underline underline-offset-2">
+                {ORIGINAL_PAGES_LINK}
+              </a>
+              .
+            </>
+          )}
+          {linkable && !inline && (
             <>
               {" "}
               <a href={`#${ORIGINAL_PAGES_ANCHOR}`} className="underline underline-offset-2">
