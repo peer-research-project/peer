@@ -14,7 +14,7 @@ import {
 } from "@/lib/papers/reading-quality";
 
 /** Whether the page holds the "Original pages" view to link to (another control draws it; until it does, no link). */
-function useAnchorPresent(id: string): boolean {
+export function useAnchorPresent(id: string): boolean {
   const [present, setPresent] = useState(false);
   useEffect(() => {
     const check = () => setPresent(document.getElementById(id) !== null);

@@ -21,6 +21,14 @@ export function equationName(equation: Pick<ReadingEquation, "number" | "page">)
   return `Equation${number ? ` ${number}` : ""}${equation.page ? `, page ${equation.page}` : ""}`;
 }
 
+/** Ruling 19 (round 4): a PDF equation with no picture — no TeX (an HTML or TeX paper's equations always carry it,
+ *  or text that is TeX), no picture route (no box) — only text, or nothing, from the PDF's own text layer. Its text
+ *  is never drawn as the equation. */
+export function isTextOnlyEquation(equation: Pick<ReadingEquation, "latex" | "text" | "imageUrl">): boolean {
+  if (equation.latex || equation.imageUrl) return false;
+  return !(equation.text && /\\[a-zA-Z]+|^\s*\$/.test(equation.text));
+}
+
 /** What the text layer of a picture-shown equation is called, or null when it is hidden. */
 export function textLayerLabel(equation: Pick<ReadingEquation, "text" | "ocrText">): string | null {
   if (!equation.text || textLayerGarbled(equation.text)) return null;

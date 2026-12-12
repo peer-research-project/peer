@@ -20,7 +20,9 @@ import type { ReadingEquation } from "@/lib/papers/reading";
 import { splitMath } from "@/lib/text/math";
 import { citationRanges, firstKeyword } from "./keyword-emphasis";
 import { IconCheck, IconCopy } from "@/components/icons";
-import { equationName, fetchEquationPicture, textLayerLabel } from "./equation-picture";
+import { equationName, fetchEquationPicture, isTextOnlyEquation, textLayerLabel } from "./equation-picture";
+import { useAnchorPresent } from "./reading-quality";
+import { ORIGINAL_PAGES_ANCHOR, ORIGINAL_PAGES_LINK } from "@/lib/papers/reading-quality";
 
 /** Some sources wrap the TeX in delimiters even when the whole field is math. */
 export function normalizeEquationTex(tex: string): string {
@@ -144,9 +146,12 @@ export function PictureEquationView({
   onFail,
   onCopyText,
   onCopyImage,
+  originalPages = false,
 }: {
   equation: ReadingEquation;
   failed: boolean;
+  /** Ruling 19 (round 4): the paper offers "Original pages"; the missing-picture line points to them. */
+  originalPages?: boolean;
   status: string;
   copying: boolean;
   onFail: () => void;
@@ -171,7 +176,15 @@ export function PictureEquationView({
       </div>
       <div className="reader-equation-scroll" role="region" aria-label={`${name}, scroll horizontally if needed`} tabIndex={0}>
         {failed ? (
-          <p className="reader-equation-missing">{name}: picture not available</p>
+          <p className="reader-equation-missing">
+            {name}: picture not available
+            {originalPages && (
+              <>
+                {" "}
+                <a href={`#${ORIGINAL_PAGES_ANCHOR}`} className="underline underline-offset-2">{ORIGINAL_PAGES_LINK}</a>
+              </>
+            )}
+          </p>
         ) : (
           // eslint-disable-next-line @next/next/no-img-element -- an owner-only route's PNG, sized by itself
           <img className="reader-equation-image" src={equation.imageUrl} alt={name} loading="lazy" decoding="async" onError={onFail} />
@@ -189,7 +202,9 @@ export function PictureEquationView({
 }
 
 function PictureEquation({ equation }: { equation: ReadingEquation }) {
-  const [failed, setFailed] = useState(false);
+  // Ruling 19 (round 4): a PDF equation with no box has no picture to wait for; it starts as "picture not available".
+  const [failed, setFailed] = useState(!equation.imageUrl);
+  const originalPages = useAnchorPresent(ORIGINAL_PAGES_ANCHOR);
   const [status, setStatus] = useState("");
   const [copying, setCopying] = useState(false);
   useEffect(() => {
@@ -216,12 +231,14 @@ function PictureEquation({ equation }: { equation: ReadingEquation }) {
       setCopying(false);
     }
   };
-  return <PictureEquationView equation={equation} failed={failed} status={status} copying={copying} onFail={() => setFailed(true)} onCopyText={copyText} onCopyImage={copyImage} />;
+  return <PictureEquationView equation={equation} failed={failed} status={status} copying={copying} onFail={() => setFailed(true)} onCopyText={copyText} onCopyImage={copyImage} originalPages={originalPages} />;
 }
 
 export function Equation({ equation }: { equation: ReadingEquation }) {
   // A PDF equation with a place on its page is its picture; TeX from an HTML paper is drawn as before.
   if (equation.imageUrl && !equation.latex) return <PictureEquation equation={equation} />;
+  // Ruling 19 (round 4): a PDF equation with no box never draws its (possibly garbled) text as the equation.
+  if (isTextOnlyEquation(equation)) return <PictureEquation equation={equation} />;
   return <TextEquation equation={equation} />;
 }
 
