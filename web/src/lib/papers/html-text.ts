@@ -116,6 +116,8 @@ export interface ExtractedDocument {
   source: ExtractedSourceKind;
   /** PDFs only: pages the extractor saw (capped at its page limit). */
   pageCount?: number;
+  /** C1 (PDF garbled text): how far the text layer can be trusted. G1 owns this field and sets it. */
+  textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
   reason?: string | null;
 }
 

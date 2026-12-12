@@ -239,6 +239,11 @@ export interface ReadingEquation {
    *  never offers the PDF's text as the equation. Both or neither. */
   page?: number;
   box?: [x0: number, y0: number, x1: number, y1: number];
+  /** The route that draws the picture of `box` on `page` (set with them, for a PDF's equation only). */
+  imageUrl?: string;
+  /** The PDF is a scan whose text is an OCR layer (C1 `textQuality.ocrLayer`): its text is a guess, and is only ever
+   *  offered labelled as one. */
+  ocrText?: boolean;
   after: number;
 }
 
@@ -659,6 +664,30 @@ export function pdfFigureUrl(paperId: string, page: number, fig: number | string
   return `/api/papers/${encodeURIComponent(paperId)}/figure-image?page=${page}&fig=${fig}&v=${FIGURE_EXTRACTION_REVISION}`;
 }
 
+/** The route that draws one equation of a PDF: the `box` (PDF user space) on `page`. Same origin and access
+ *  rules as `pdfFigureUrl`; the revision keeps a changed picture from being served from a browser's cache. */
+export function pdfEquationUrl(paperId: string, page: number, box: readonly number[]): string {
+  const round = (n: number) => String(Math.round(n * 100) / 100);
+  return `/api/papers/${encodeURIComponent(paperId)}/equation-image?page=${page}&box=${box.map(round).join(",")}&v=${FIGURE_EXTRACTION_REVISION}`;
+}
+
+/** Gives each PDF equation that has a place on its page the route of its picture (and marks an OCR layer's). */
+export function placeEquationPictures(sections: ReadingSection[], pdf: { paperId: string } | null, ocrLayer: boolean): ReadingSection[] {
+  if (!pdf) return sections;
+  return sections.map((section) =>
+    section.equations && (ocrLayer || section.equations.some((e) => e.page && e.box))
+      ? {
+          ...section,
+          equations: section.equations.map((e) => ({
+            ...e,
+            ...(e.page && e.box ? { imageUrl: pdfEquationUrl(pdf.paperId, e.page, e.box) } : {}),
+            ...(ocrLayer ? { ocrText: true } : {}),
+          })),
+        }
+      : section,
+  );
+}
+
 /** A picture's width or height: a positive whole number of pixels, nothing else. */
 function isWhole(n: unknown): n is number {
   return typeof n === "number" && Number.isInteger(n) && n > 0;
@@ -835,8 +864,13 @@ export function buildReading(
   // One split of the document for both the body and its map (§1f.1), so
   // map row k is body section k.
   const rendered = doc ? readableSections(doc) : [];
+  const pdfIdentity = doc?.source === "pdf" ? { paperId: options.figuresFrom || paper.id } : null;
   const body = doc
-    ? placeFigures(readableBody(rendered), doc.figureCaptions, doc.source === "pdf" ? { paperId: options.figuresFrom || paper.id } : null)
+    ? placeEquationPictures(
+        placeFigures(readableBody(rendered), doc.figureCaptions, pdfIdentity),
+        pdfIdentity,
+        doc.textQuality?.ocrLayer === true,
+      )
     : [];
   // P1-04 (§1f.12): the map is computed here, where the document is — the
   // browser never holds it — and only when there is a body to map.
