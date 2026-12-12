@@ -1910,6 +1910,8 @@ function capIsWord(letters: string, word: string, vocab: Vocabulary): boolean {
 }
 
 /** A drop cap spans at most this many lines; the lines it stands beside are looked for this far above its row. */
+/** A first line in small caps is at least this share of the size of the words beside the drop cap (2-B7-05). */
+const SMALL_CAPS_SHARE = 0.6;
 const DROP_CAP_LINES_MAX = 4;
 /** A capital's height as a share of its size: how far above its baseline a drop cap reaches. */
 const CAP_HEIGHT_SHARE = 0.75;
@@ -1953,7 +1955,9 @@ function placeDropCaps(lines: PdfLine[], body: { size: number; font: string }): 
       const gap = above.y - below.y;
       if (above.page !== row.page || above.block || above.cap || gap <= 0 || gap > cap.rest * DROP_CAP_LEADING_EM) break;
       if (above.y - row.y > reach || above.font !== row.font) break;
-      if (Math.abs(above.size - cap.rest) > OPENING_SIZE_SLACK || Math.abs(above.x - cap.textX) > cap.rest) break;
+      // 2-B7-05 (G2): the cap can stand beside a first line set in small caps, which is smaller than the words beside the
+      // cap, never larger: the line above may be as small as `SMALL_CAPS_SHARE` of them.
+      if (above.size - cap.rest > OPENING_SIZE_SLACK || above.size < cap.rest * SMALL_CAPS_SHARE || Math.abs(above.x - cap.textX) > cap.rest) break;
       first = j;
       below = above;
     }

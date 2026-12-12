@@ -173,3 +173,25 @@ describe("2-B7-04 the cover's overhang at the head of the right column", () => {
     expect(headings(page(false))).toEqual(["Introduction"]);
   });
 });
+
+describe("2-B7-05 a drop cap above a first line set in small caps", () => {
+  const rows = (smallSize: number): PdfPageText[] => {
+    const body = [...PROSE, ...PROSE].map((t, i) => item(t, { y: 700 - i * 12 }));
+    const capRowY = 700 - 12 * 12 - 20;
+    const items = [
+      ...body,
+      item("ICKEL OXIDE (NiO) is commonly used as the cathode material", { x: 76, y: capRowY + 11, height: smallSize }),
+      item("N", { x: 60, y: capRowY, height: 24, width: 14 }),
+      item("for molten carbonate fuel cells because it is cheap.", { x: 76, y: capRowY }),
+      item("Further lines of the same paragraph run on under it here.", { y: capRowY - 12 }),
+    ];
+    return [{ page: 1, items }, { page: 2, items: body }];
+  };
+  const text = (p: PdfPageText[]) => (buildOutline(p).sections ?? []).map((s) => s.text).join(" ");
+
+  it("puts the capital back on the word it starts", () => {
+    const t = text(rows(7));
+    expect(t).toContain("NICKEL OXIDE");
+    expect(t).not.toMatch(/Nfor/);
+  });
+});
