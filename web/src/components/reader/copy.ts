@@ -74,6 +74,8 @@ export const MODEL_RETRY = {
   tryAgain: "Try again",
   /** Ruling 18 (round 4): a question the model's reply holds no usable entry for. */
   notAnswered: "The model did not answer this question.",
+  /** Round 4: the report was written from the abstract alone and the questions were never put to the model. No retry can change it. */
+  notAsked: "Only the abstract was available, so your question was not asked of the model.",
 } as const;
 
 /** Under a block Peer wrote with no sentence of the paper to show for it. */

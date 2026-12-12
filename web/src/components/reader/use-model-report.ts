@@ -308,6 +308,9 @@ export interface ModelReportState {
   fresh: boolean;
   /** The cache key this report was fetched/cached under — `""` with no paper. */
   reportKey: string;
+  /** Round 4 (ruling 18): the reader's questions ride this request (a deep one with settled questions). When false, a
+   *  report that was written holds no answers because the questions were never put to the model. */
+  questionsSent: boolean;
 }
 
 interface Result {
@@ -719,5 +722,6 @@ export function useModelReport({
     retry,
     fresh: !cached && settled?.report != null,
     reportKey,
+    questionsSent: requestQuestions.length > 0,
   };
 }

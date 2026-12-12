@@ -1450,7 +1450,10 @@ function Reader({
   // 2-B5-04: a model that was asked and did not finish leaves a retry beside the question bar, never a lone "Submitted".
   const modelRetry = model.failed ? <ModelRetry hasQuestion={settledQuestions(asked).length > 0} onRetry={model.retry} /> : null;
   // Ruling 18 (round 4): a valid reply with no usable entry for a question the reader asked: the question, the plain line, "Try again".
-  const unanswered = !model.failed ? unansweredQuestions(report, settledQuestions(asked)) : [];
+  // Round 4: questions that rode the request and got no entry (any depth: a deep read that fell back to the abstract-only report too)
+  // offer "Try again"; questions that never rode it (abstract-only request) say so, with no retry.
+  const unanswered = !model.failed && model.questionsSent ? unansweredQuestions(report, settledQuestions(asked)) : [];
+  const notAsked = !model.failed && !model.questionsSent && report ? settledQuestions(asked) : [];
   // Under "Paper digestion": the map and the body. Under "Summary" (and on a paper with no body,
   // which has no tabs): the abstract and the report's blocks.
   const digestion = hasBody && tab === "digestion";
@@ -1604,6 +1607,7 @@ function Reader({
             <div data-explain-source="answer" className="contents">{answers}</div>
             {modelRetry}
             <UnansweredQuestions questions={unanswered} onRetry={model.retry} />
+            <UnansweredQuestions questions={notAsked} />
             <div ref={commonEndRef} aria-hidden className="h-px" />
           </>
         ) : undefined}

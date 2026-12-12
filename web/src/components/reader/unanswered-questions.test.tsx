@@ -34,13 +34,38 @@ describe("unansweredQuestions (ruling 18)", () => {
     const report = sanitizePaperReport(reply({ forYourQuestions: [entry(ASKED[0], "answered"), entry(ASKED[1], "not_addressed")] }), { questions: ASKED });
     expect(unansweredQuestions(report, ASKED)).toEqual([]);
   });
-  it("no question asked, no report, or not a deep report: nothing", () => {
+  it("no question asked or no report: nothing", () => {
     expect(unansweredQuestions(null, ASKED)).toEqual([]);
     expect(unansweredQuestions(sanitizePaperReport(reply({}), {}), [])).toEqual([]);
-    expect(unansweredQuestions({ depth: "abstract" }, ASKED)).toEqual([]);
   });
   it("an old cached report with no field behaves the same", () => {
-    expect(unansweredQuestions({ depth: "deep" }, ASKED)).toEqual(ASKED);
+    expect(unansweredQuestions({}, ASKED)).toEqual(ASKED);
+  });
+});
+
+describe("per depth (ruling 18, round 4 follow-up)", () => {
+  it("deep: unanswered questions are listed", () => {
+    expect(unansweredQuestions({ depth: "deep" } as never, ASKED)).toEqual(ASKED);
+  });
+  it("abstract fallback of a deep request (questions were sent, paywall notice): listed with Try again", () => {
+    expect(unansweredQuestions({ depth: "abstract", paywallNotice: "x" } as never, ASKED)).toEqual(ASKED);
+    expect(unansweredQuestions({ depth: "fallback" } as never, ASKED)).toEqual(ASKED);
+    const html = renderToStaticMarkup(<UnansweredQuestions questions={ASKED} onRetry={() => {}} />);
+    expect(html).toContain("The model did not answer this question.");
+    expect(html).toContain("Try again");
+  });
+  it("abstract-only request (questions never sent): the honest line, no Try again", () => {
+    const html = renderToStaticMarkup(<UnansweredQuestions questions={ASKED} />);
+    expect(html).toContain(ASKED[0]);
+    expect(html).toContain("Only the abstract was available, so your question was not asked of the model.");
+    expect(html).not.toContain("Try again");
+    expect(html).not.toContain("did not answer");
+  });
+  it("the page picks by whether the questions were sent", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/app/papers/[id]/page.tsx"), "utf8");
+    expect(source).toContain("!model.failed && model.questionsSent ? unansweredQuestions(");
+    expect(source).toContain("!model.failed && !model.questionsSent && report ? settledQuestions(asked)");
+    expect(source).toContain("<UnansweredQuestions questions={notAsked} />");
   });
 });
 
@@ -56,7 +81,6 @@ describe("UnansweredQuestions (ruling 18)", () => {
   });
   it("is drawn by the page after the retry, not while the model failed", () => {
     const source = readFileSync(resolve(process.cwd(), "src/app/papers/[id]/page.tsx"), "utf8");
-    expect(source).toContain("!model.failed ? unansweredQuestions(report, settledQuestions(asked))");
     expect(source.indexOf("<UnansweredQuestions")).toBeGreaterThan(source.indexOf("{modelRetry}"));
   });
 });
