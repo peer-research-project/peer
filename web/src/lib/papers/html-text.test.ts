@@ -859,7 +859,7 @@ describe("extractPmc — a nested section is its own (P10-40, BACKLOG-35)", () =
 // keeps such a part heading when the section after it is one of its sub-headings, and drops it as it drops any
 // empty heading when nothing of its own follows.
 describe("dropStrayHeadings — an unnumbered part's heading (P12-75)", () => {
-  type Row = { heading: string; text: string; level?: 1 | 2 };
+  type Row = { heading: string; text: string; level?: 1 | 2; group?: true };
   const headings = (rows: Row[]) => dropStrayHeadings(rows).map((row) => row.heading);
 
   it("keeps a part heading with no text when the next section is its sub-heading", () => {
@@ -889,5 +889,15 @@ describe("dropStrayHeadings — an unnumbered part's heading (P12-75)", () => {
         { heading: "Statistics", text: "Medians are given.", level: 2 },
       ]),
     ).toEqual(["Methods", "Cell assembly", "Statistics"]);
+  });
+
+  it("keeps a scan's empty sub-heading marked as a group row when a heading follows it (H-3, round 4), and drops one that ends the list", () => {
+    expect(
+      headings([
+        { heading: "Validation of the diagrams", text: "", level: 2, group: true },
+        { heading: "The vertical coordinate", text: "Silver was plated.", level: 2 },
+        { heading: "Left over", text: "", level: 2, group: true },
+      ]),
+    ).toEqual(["Validation of the diagrams", "The vertical coordinate"]);
   });
 });

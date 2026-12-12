@@ -100,6 +100,8 @@ export interface OutlineSection {
   /** 2-B5-05 (G2): the heading ("Abstract") is the outline's, not the paper's: the cover held a summary the paper never
    *  labelled, and the outline promoted it. Absent otherwise. */
   unlabeled?: true;
+  /** H-3 (round 4): an empty scan sub-heading kept as a group row (see `ExtractedSection.group`). */
+  group?: true;
   /** P12-75: 1 for the heading of a part that holds only sub-headings and has no number ("Methods", then at once its first
    *  sub-heading: a row with no words); 2 for a sub-heading set smaller than it, which took its bucket. Absent otherwise. */
   level?: 1 | 2;
@@ -3753,6 +3755,43 @@ export function withSharedBodyFont(pages: PdfPageText[]): PdfPageText[] {
   });
 }
 
+/**
+ * H-3 / H-4 (round 4), scans only: the printed hierarchy of a scan whose section titles are capitals ("ABSTRACT",
+ * "THEORY OF ELECTROCRYSTALLIZATION", "APPLICATIONS") and whose subsection titles are mixed case. An unnumbered
+ * mixed-case heading with a capitals heading somewhere before it AND somewhere after it is a sub-heading: level 2.
+ * (After the last capitals heading nothing says where the part ends, so those stay as they were.) A level the heading already has is never changed.
+ */
+function nestScanHeadings(sections: OutlineSection[]): OutlineSection[] {
+  // Capitals: at least 85 % of the letters are upper case ("IV. PROPERTIES OF MgO/Au" is a capitals title with a formula in it).
+  const capitals = (s: OutlineSection) => {
+    if (!s.heading || sectionNumberOf(s.heading) !== null) return false;
+    // A title, not a running head or a figure's label: after a roman lead ("IV.") no digit and no full stop.
+    const words = s.heading.replace(/^[IVX]+\.\s+/, "").replace(/\s*\[[^\]]*\]\s*$/, "");
+    // A roman-numbered title ("V. PROPERTIES OF MgO/Ag and MgO/Ni") is a section title whatever its formula's case.
+    if (/^[IVX]+\.\s/.test(s.heading) && /^\p{Lu}{3}/u.test(words)) return true;
+    if (/[\d.]/.test(words)) return false;
+    const upper = (words.match(/\p{Lu}/gu) ?? []).length;
+    const lower = (words.match(/\p{Ll}/gu) ?? []).length;
+    return upper >= 4 && upper >= (upper + lower) * 0.85;
+  };
+  const first = sections.findIndex(capitals);
+  const last = sections.findLastIndex(capitals);
+  const nest = (s: OutlineSection, i: number): OutlineSection => {
+    if (s.level !== undefined || !s.heading || sectionNumberOf(s.heading) !== null) return s;
+    if (capitals(s)) return s;
+    return i > first && i < last ? { ...s, level: 2 as const } : s;
+  };
+  return sections.map((s, i) => {
+    if (!s.group) return nest(s, i);
+    // An empty row is a group row only as a sub-heading between two capitals titles; anywhere else it is a stray, as it was.
+    const nested = nest(s, i);
+    if (nested.level === 2 && !capitals(s)) return nested;
+    const rest = { ...nested };
+    delete rest.group;
+    return rest;
+  });
+}
+
 export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): PdfOutline {
   // 1-B2-01: a scan's page-local font ids are made comparable first.
   const scan = readAsScan(rawPages);
@@ -3878,6 +3917,11 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     } else if (heading !== null && reading && level === 1) {
       // P12-75: the group row, with no words. `dropStrayHeadings` keeps it only when a sub-heading with text follows.
       sections.push({ heading, canonical, page, text: "", level });
+    } else if (scan && heading !== null && reading && sectionNumberOf(heading) === null) {
+      // H-3 (round 4): on a scan, an unnumbered heading with nothing of its own under it ("Validation of the diagrams ...",
+      // then at once its sub-heading) is written empty and marked `group`; `nestScanHeadings` gives it its level, and
+      // `dropStrayHeadings` keeps it only when a heading follows it.
+      sections.push({ heading, canonical, page, text: "", group: true });
     } else if (heading !== null && reading && headingNumber(heading) !== null) {
       // P10-04 (review 3.3): a numbered heading with nothing under it may be the paper's own group
       // heading ("2. RESULTS AND DISCUSSION", then "2.1 …"). Kept here with empty text; `dropStrayHeadings`
@@ -4018,7 +4062,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     if (text.trim().length > 0) sections.unshift({ heading: "Abstract", canonical: "abstract", page: summary[0].page, text, unlabeled: true });
   }
 
-  const kept = dropStrayHeadings(sections);
+  const kept = dropStrayHeadings(scan ? nestScanHeadings(sections) : sections);
   return {
     title,
     sections: kept,

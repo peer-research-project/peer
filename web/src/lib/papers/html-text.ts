@@ -38,6 +38,8 @@ export interface ExtractedSection {
   /** PDFs only (2-B5-05): the heading is the outline's own, not the paper's: the cover held a summary the paper never
    *  labelled, and the outline promoted it to an "Abstract" section. Absent otherwise. */
   unlabeled?: true;
+  /** H-3 (round 4): a scan's sub-heading with nothing of its own under it, directly above another heading: a group row. */
+  group?: true;
 }
 
 /** A section as an extractor builds it, before it has its place in the
@@ -333,13 +335,16 @@ export function isOrdinalHeading(heading: string): boolean {
  * heading) and goes, as every empty heading used to. The next section is judged as it stands in `sections`,
  * before this drops anything, so "2." survives a chain of empty levels ("2.", "2.1", "2.1.1 …").
  */
-export function dropStrayHeadings<T extends { heading?: string; text?: string; level?: 1 | 2 }>(sections: readonly T[]): T[] {
+export function dropStrayHeadings<T extends { heading?: string; text?: string; level?: 1 | 2; group?: true }>(sections: readonly T[]): T[] {
   return sections.filter((section, index) => {
     if ((section.text ?? "").trim().length > 0) return true;
     const next = sections[index + 1];
     // P12-75: a part's heading with no text of its own and no number ("Methods") stays when the section after it is
     // one of its sub-headings (`level` 2); one without sub-headings under it is a stray, as any empty heading is.
     if (section.level === 1 && next?.level === 2) return true;
+    // H-3 (round 4): a scan's sub-heading with nothing of its own, followed at once by another heading ("Validation of the
+    // diagrams ...", then "The vertical coordinate"), is a group row; the outline marks it (`group`), as it marks nothing else.
+    if (section.group === true && next?.heading) return true;
     return Boolean(section.heading && next?.heading && numbersHeading(section.heading, next.heading));
   });
 }

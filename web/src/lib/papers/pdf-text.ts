@@ -317,6 +317,8 @@ function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false)
         ...(section.level === 1 || section.level === 2 ? { level: section.level } : {}),
         // 2-B5-05: a summary the paper never labelled, promoted to the "Abstract" section by the outline.
         ...(section.unlabeled === true ? { unlabeled: true as const } : {}),
+        // H-3 (round 4): an empty scan sub-heading above another heading stays as a group row.
+        ...(section.group === true ? { group: true as const } : {}),
       })),
     ),
   );

@@ -376,3 +376,43 @@ describe("H-1 (round 4) a row that reads as a piece of a sentence is not a headi
     expect(headingsOf(scanWith("THE PROPERTIES OF"))).toContain("THE PROPERTIES OF");
   });
 });
+
+describe("H-3 / H-4 (round 4) a scan's capitals titles nest the mixed-case titles between them", () => {
+  // Page 2 of a scan: THEORY OF GROWTH, a sub-heading with text, an empty sub-heading ("Seed layers") followed at once by
+  // another ("Edge growth"), APPLICATIONS. Page-local font ids make the paper read as a scan (item 1's gate).
+  const build = (scan: boolean): PdfPageText[] =>
+    [1, 2, 3, 4].map((n) => {
+      const body = scan ? `page-${n}-font` : "shared-font";
+      const alt = scan ? `page-${n}-italic` : "shared-italic";
+      const prose = (top: number): Row[] => PROSE.map((t, i): Row => [t, { fontName: body, height: 11, y: top - i * 12 }]);
+      const rows: Row[] = n === 1 ? [["INTRODUCTION", { fontName: body, height: 9, y: 790 }], ...prose(766)] : [...prose(780)];
+      if (n === 2) {
+        rows.push(["THEORY OF GROWTH", { fontName: body, height: 9, y: 700 }], ...prose(676));
+        rows.push(["Crystal growth", { fontName: alt, height: 11, y: 592 }], ...prose(568));
+        rows.push(["Seed layers", { fontName: alt, height: 11, y: 490 }], ["Edge growth", { fontName: alt, height: 11, y: 460 }], ...prose(436));
+        rows.push(["APPLICATIONS", { fontName: body, height: 9, y: 352 }], ...prose(328));
+      }
+      return { page: n, items: rows.map(([t, at]) => item(t, at)) };
+    });
+  const levels = (pages: PdfPageText[]) => (buildOutline(pages).sections ?? []).map((s) => [s.heading, s.level ?? 1]);
+
+  it("keeps an empty sub-heading and nests the sub-headings (level 2) between two capitals titles", () => {
+    const got = levels(build(true));
+    expect(got).toContainEqual(["THEORY OF GROWTH", 1]);
+    expect(got).toContainEqual(["Crystal growth", 2]);
+    expect(got).toContainEqual(["Seed layers", 2]);
+    expect(got).toContainEqual(["Edge growth", 2]);
+    expect(got).toContainEqual(["APPLICATIONS", 1]);
+  });
+
+  it("leaves a born-digital paper's levels as they were (no level 2 from the capitals rule)", () => {
+    expect((buildOutline(build(false)).sections ?? []).filter((s) => s.level === 2)).toEqual([]);
+  });
+
+  it("does not nest a mixed-case heading after the last capitals title, nor under a running head with digits", () => {
+    const pages = build(true).map((p, n) => (n === 3 ? { ...p, items: [item("1508 J. ELECTROCHEM. SOC. NOVEMBER 1969", { fontName: "page-4-font", height: 9, y: 790 }), ...p.items] } : p));
+    expect(levels(pages)).toContainEqual(["Crystal growth", 2]);
+    const none = build(true).map((p) => ({ ...p, items: p.items.filter((i) => i.str !== "APPLICATIONS") }));
+    expect(levels(none).filter(([, l]) => l === 2)).toEqual([]);
+  });
+});
