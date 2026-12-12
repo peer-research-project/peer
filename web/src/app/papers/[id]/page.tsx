@@ -92,6 +92,7 @@ import {
   pickRelated,
 } from "@/components/reader/report-sections";
 import { ForYourQuestions } from "@/components/reader/for-your-questions";
+import { ModelRetry } from "@/components/reader/model-retry";
 import { NextRow } from "@/components/reader/next-row";
 import { LoadingMat } from "@/components/reader/loading-mat";
 import { ReaderToast, useReaderToast } from "@/components/reader/reader-toast";
@@ -1110,13 +1111,14 @@ function Reader({
       providerConfigured,
       profileHasProject,
       modelFailed: model.failed,
+      failureReason: model.failureReason,
       keyNeedsSignIn: signInForKey,
     });
     // P12-58 (rule 3): while the full text has not settled, the abstract-only sentence is not true of the
     // paper — it is not read yet. `sentencesWhileWaiting` puts one calm line in its place (and, after three
     // minutes of asking, one that says so and points at the reload); a model's own sentence stays.
     return sentencesWhileWaiting(described, wait, availability !== null);
-  }, [reading, availability, providerConfigured, profileHasProject, model.failed, wait, signInForKey]);
+  }, [reading, availability, providerConfigured, profileHasProject, model.failed, model.failureReason, wait, signInForKey]);
 
   // The plate's own terms — allocated across the briefing when the paper is
   // in it, so the plate here is the plate on the card; alone otherwise.
@@ -1444,6 +1446,8 @@ function Reader({
   // blocks. (A paper with no body has no tabs and no common slot: they stay first in its
   // additions, as before.)
   const answers = report?.forYourQuestions ? <ForYourQuestions report={report} map={reading.map} /> : null;
+  // 2-B5-04: a model that was asked and did not finish leaves a retry beside the question bar, never a lone "Submitted".
+  const modelRetry = model.failed ? <ModelRetry hasQuestion={settledQuestions(asked).length > 0} onRetry={model.retry} /> : null;
   // Under "Paper digestion": the map and the body. Under "Summary" (and on a paper with no body,
   // which has no tabs): the abstract and the report's blocks.
   const digestion = hasBody && tab === "digestion";
@@ -1592,6 +1596,7 @@ function Reader({
             {/* P10-08 (review 8.4): the answers are an explain container (`data-explain-source`): a selection inside one is a target; the
                 question field above them is not. The wrapper is here, not in `for-your-questions.tsx`, where the answers are laid out. */}
             <div data-explain-source="answer" className="contents">{answers}</div>
+            {modelRetry}
             <div ref={commonEndRef} aria-hidden className="h-px" />
           </>
         ) : undefined}

@@ -1,4 +1,4 @@
-import type { PaperReport } from "@/lib/papers/report";
+import type { PaperReport, ReportFailureReason } from "@/lib/papers/report";
 
 export type StageId = "source" | "reading" | "writing" | "figures" | "done";
 
@@ -6,7 +6,7 @@ export type ReportStreamEvent =
   | { type: "mode"; aiMode: "tier0" | "tier1" | "tier2" }
   | { type: "stage"; stage: StageId; label: string; pct: number }
   | { type: "report"; report: PaperReport }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; reason?: ReportFailureReason };
 
 const NDJSON_CONTENT_TYPE = "application/x-ndjson";
 

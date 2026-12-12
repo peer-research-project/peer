@@ -11,10 +11,10 @@
 // Nothing here fills a gap with a fallback — that path was deleted with the
 // old page.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Paper, UserProfile } from "@/types";
 import { apiFetch } from "@/lib/api";
-import type { PaperReport } from "@/lib/papers/report";
+import type { PaperReport, ReportFailureReason } from "@/lib/papers/report";
 import { streamPaperReport } from "@/lib/papers/report-stream";
 import { modelAsked, reportOutcome, requestAbstract } from "@/lib/reader/report-outcome";
 import { aiAvailability, type AiMode } from "@/lib/feed/ai-tier";
@@ -294,6 +294,10 @@ export interface ModelReportState {
   stage: { label: string; pct: number | null } | null;
   /** The model was asked and could not finish; the paper's own text stands. */
   failed: boolean;
+  /** 2-B5-01: why, when the server or the page knows; absent for a cause nobody told (an old report). */
+  failureReason?: ReportFailureReason;
+  /** 2-B5-04: ask again once for the same paper and key; the report was never cached, so only the guard resets. */
+  retry: () => void;
   /**
    * S5: true when `report` just finished generating in this visit — a live
    * model call settled, not a `readCached` hit on mount. The page uses this
@@ -310,6 +314,7 @@ interface Result {
   key: string;
   report: PaperReport | null;
   failed: boolean;
+  failureReason?: ReportFailureReason;
 }
 
 const NO_QUESTIONS: readonly string[] = [];
@@ -538,10 +543,10 @@ export function useModelReport({
     // about it, so with none the server's empty report is "nothing asked" (`modelAsked`).
     const abstract = requestAbstract(current);
 
-    const fail = () => {
+    const fail = (failureReason?: ReportFailureReason) => {
       if (!active()) return;
       setProgress(null);
-      setResult({ key: reportKey, report: null, failed: true });
+      setResult({ key: reportKey, report: null, failed: true, ...(failureReason ? { failureReason } : {}) });
     };
     // `asked` is whether a model was asked at all. A `noLlm` report is never
     // cached; asked, it is a failure, and unasked it is no model layer.
@@ -549,7 +554,7 @@ export function useModelReport({
       if (!active()) return;
       const outcome = reportOutcome(report, asked);
       if (outcome === "failed") {
-        fail();
+        fail(report?.failureReason);
         return;
       }
       const shown = outcome === "shown" ? report : null;
@@ -575,7 +580,7 @@ export function useModelReport({
         // have reached the full text (R-BYOK-1 (2) narrows only what is known).
         settle(report, modelAsked(userProviderConfigured, { abstract, fullTextRead: deep }));
       } catch {
-        fail();
+        fail("stream_error");
       }
     };
 
@@ -654,7 +659,7 @@ export function useModelReport({
     const deadline = setTimeout(() => {
       if (!active()) return;
       // A stream that has delivered its report and does not close is let go, not reported as a failure.
-      if (!settled) fail();
+      if (!settled) fail("timeout");
       controller.abort();
     }, REPORT_DEADLINE_MS);
 
@@ -684,6 +689,15 @@ export function useModelReport({
     baseKey,
   ]);
 
+  // 2-B5-04: "Try again". The key's request is over and the report was never cached, so the only thing in the
+  // way of asking again is the guard that stops the same key being asked twice; clear it and the result and let
+  // the request effect run once more.
+  const retry = useCallback(() => {
+    finishedKey.current = null;
+    setResult(null);
+    setReleased((n) => n + 1);
+  }, []);
+
   const settled = result?.key === reportKey ? result : null;
   const report = cached ?? settled?.report ?? null;
   // P10-41: the page's wait, said only while it is waiting: no report yet, and a request for this
@@ -693,6 +707,8 @@ export function useModelReport({
     report,
     stage,
     failed: Boolean(settled?.failed),
+    ...(settled?.failureReason ? { failureReason: settled.failureReason } : {}),
+    retry,
     fresh: !cached && settled?.report != null,
     reportKey,
   };

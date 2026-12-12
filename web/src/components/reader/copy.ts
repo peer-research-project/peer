@@ -62,6 +62,13 @@ export const FOR_YOUR_QUESTIONS = {
   background: "background",
 } as const;
 
+/** 2-B5-04: the question area, when the model was asked and did not finish. */
+export const MODEL_RETRY = {
+  /** Under the question bar, where a lone "Submitted" would otherwise stand. */
+  questionUnanswered: "The model did not finish this answer.",
+  tryAgain: "Try again",
+} as const;
+
 /** Under a block Peer wrote with no sentence of the paper to show for it. */
 export const PEERS_READING = "Peer's reading — not a quote";
 

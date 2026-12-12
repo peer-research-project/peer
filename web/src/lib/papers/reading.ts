@@ -18,6 +18,7 @@ import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { fingerprintReadingSource } from "./reading-source";
 import type { ExtractedFigureCaption, ExtractedTable } from "./html-text";
 import type { ExtractedDocument } from "./html-text";
+import type { ReportFailureReason } from "./report";
 import type { FullTextResult } from "./full-text";
 import type { SourceLink } from "./source-links";
 import { bareUploadId } from "./upload-id";
@@ -1017,6 +1018,17 @@ const PROFILE_EMPTY =
   "Add your current project in Profile and Peer will relate this paper to it.";
 const MODEL_FAILED =
   "Your model could not finish; what is below is the paper's own text.";
+/**
+ * 2-B5-01: the one line a failed model run says when the cause is known. A report cached before the cause was
+ * recorded has none, and says `MODEL_FAILED` as it always did. Never a guess: the cause is what the server or the
+ * page saw.
+ */
+export const MODEL_FAILED_BY: Record<ReportFailureReason, string> = {
+  timeout: "Your model took too long on this paper and could not finish. Nothing was lost; what is below is the paper's own text.",
+  provider_error: "Your model's service sent an error and it could not finish. This is usually temporary; what is below is the paper's own text.",
+  bad_reply: "Your model answered in a form Peer could not read, so it could not finish; what is below is the paper's own text.",
+  stream_error: "The connection broke before your model could finish; what is below is the paper's own text.",
+};
 
 /** "Findings, method and caveats are below." */
 function presentSentence(reading: PaperReading): string {
@@ -1221,14 +1233,14 @@ function modelSentence(reading: PaperReading, report: AvailabilityReport): strin
  * not on a key. Absent or false, every sentence is as it was.
  */
 export function describeAvailability(input: AvailabilityInput): string[] {
-  const { reading, report, providerConfigured, profileHasProject, modelFailed, keyNeedsSignIn = false } = input;
+  const { reading, report, providerConfigured, profileHasProject, modelFailed, keyNeedsSignIn = false, failureReason } = input;
   if (report) {
     const out = [modelSentence(reading, report)];
     if (!profileHasProject) out.push(PROFILE_EMPTY);
     return out;
   }
   const out = [readingSentence(reading, providerConfigured, keyNeedsSignIn).sentence];
-  if (modelFailed) out.push(MODEL_FAILED);
+  if (modelFailed) out.push(failureReason ? MODEL_FAILED_BY[failureReason] : MODEL_FAILED);
   return out;
 }
 
@@ -1239,6 +1251,8 @@ export interface AvailabilityInput {
   providerConfigured: boolean;
   profileHasProject: boolean;
   modelFailed: boolean;
+  /** 2-B5-01: why the model could not finish, when known. */
+  failureReason?: ReportFailureReason;
   keyNeedsSignIn?: boolean;
 }
 

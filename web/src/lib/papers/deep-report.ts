@@ -32,12 +32,14 @@
 import { createHash } from "node:crypto";
 import type { Paper } from "@/types";
 import { reportModelTier } from "@/lib/llm/provider-models";
+import { failureOf } from "@/lib/llm/call-budget";
 import type { DigestProvider } from "@/lib/llm/providers/types";
 import {
   emptyReport,
   sanitizePaperReport,
   type PaperReport,
   type PaperReportDepth,
+  type ReportFailureReason,
   reviewPaperLabel,
 } from "./report";
 import { locateSection, sectionCorpus, verifyReportEvidence, type SectionCorpusEntry } from "./evidence";
@@ -114,6 +116,11 @@ interface BuildDeepReportArgs {
    * none, Pass 1q never runs and Pass 2's prompt has no question in it.
    */
   questions?: readonly string[];
+  /**
+   * 2-B5-01: told why a null came back (never the error, never any text). Optional and called at most
+   * once, only when the result is null because a model call failed or answered unreadably.
+   */
+  onFailure?: (reason: ReportFailureReason) => void;
 }
 
 function totalBodyChars(doc: ExtractedDocument): number {
@@ -822,6 +829,8 @@ async function runPass2(args: {
   questions: readonly string[];
   questionRelevant?: QuestionRelevant;
   provider: DigestProvider;
+  /** Set when the reply could not be read as JSON. */
+  note?: { badReply?: boolean };
 }): Promise<PaperReport | null> {
   if (!args.provider.generateJsonText) return null;
 
@@ -847,6 +856,7 @@ async function runPass2(args: {
   if (!parsed) {
     // 2-B5-03: the one silent failure. The length only — never any of the reply.
     console.warn(`[papers/deep-report] pass 2 reply was not JSON (length ${raw.length})`);
+    if (args.note) args.note.badReply = true;
     return null;
   }
   // §1g.3: the answers are kept only against the request's own questions.
@@ -865,6 +875,7 @@ export async function generateDeepReport(
   const questions = cleanQuestions(args.questions);
   if (!provider.generateJsonText) return null;
   if (doc.sections.length === 0) return null;
+  const note: { badReply?: boolean } = {};
 
   try {
     const bodyChars = totalBodyChars(doc);
@@ -892,8 +903,13 @@ export async function generateDeepReport(
       questions,
       questionRelevant,
       provider,
+      note,
     });
-    if (!report) return null;
+    if (!report) {
+      // An unreadable reply is the one null that is not an exception (and is logged where it is found).
+      if (note.badReply) args.onFailure?.("bad_reply");
+      return null;
+    }
 
     // The model was never asked for a relation without a project; should it
     // volunteer one anyway, it is not kept. With a project, `basedOn` is the
@@ -935,6 +951,7 @@ export async function generateDeepReport(
       "[papers/deep-report] generation failed:",
       err instanceof Error ? err.name : typeof err,
     );
+    args.onFailure?.(failureOf(err));
     return null;
   }
 }

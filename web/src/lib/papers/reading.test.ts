@@ -781,6 +781,21 @@ describe("describeAvailability", () => {
     ]);
   });
 
+  // 2-B5-01: a known cause replaces the bare line; each says what happened in plain words and never claims more.
+  it("model failed with a known cause: one line that says why, then the paper's own text stands", () => {
+    const say = (failureReason: "timeout" | "provider_error" | "bad_reply" | "stream_error") =>
+      describeAvailability({ reading: sectionsHtml, report: null, providerConfigured: true, profileHasProject: true, modelFailed: true, failureReason })[1];
+    expect(say("timeout")).toBe("Your model took too long on this paper and could not finish. Nothing was lost; what is below is the paper's own text.");
+    expect(say("provider_error")).toBe("Your model's service sent an error and it could not finish. This is usually temporary; what is below is the paper's own text.");
+    expect(say("bad_reply")).toBe("Your model answered in a form Peer could not read, so it could not finish; what is below is the paper's own text.");
+    expect(say("stream_error")).toBe("The connection broke before your model could finish; what is below is the paper's own text.");
+  });
+
+  it("a cause with no failure says nothing: the reason is read only when the model failed", () => {
+    const out = describeAvailability({ reading: sectionsHtml, report: null, providerConfigured: true, profileHasProject: true, modelFailed: false, failureReason: "timeout" });
+    expect(out).toHaveLength(1);
+  });
+
   it("no sentence is uppercase", () => {
     const all = [
       ...describeAvailability({ reading: abstractOnly, ...noModel }),

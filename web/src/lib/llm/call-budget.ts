@@ -64,3 +64,9 @@ export function outcomeLabel(err: unknown): string {
   if (/timeout|timed out|deadline/i.test(message)) return "timeout";
   return "error";
 }
+
+/** 2-B5-01: how a failed model call is told to the reader. A time-out is a time-out; any other error is the provider's. */
+export function failureOf(err: unknown): "timeout" | "provider_error" {
+  const label = outcomeLabel(err);
+  return label === "timeout" || label === "budget-spent" ? "timeout" : "provider_error";
+}

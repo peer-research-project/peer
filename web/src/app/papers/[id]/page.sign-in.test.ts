@@ -22,7 +22,8 @@ describe("paper page - a key saved, the reader signed out", () => {
   it("hands it to the sentence, and the sentence's memo is rebuilt when it changes", () => {
     const call = source.slice(source.indexOf("describeAvailability({"), source.indexOf("// The plate's own terms"));
     expect(call).toContain("keyNeedsSignIn: signInForKey,");
-    expect(call).toMatch(/\[reading, availability, providerConfigured, profileHasProject, model\.failed, wait, signInForKey\]/);
+    // 2-B5-01: the memo's list also names `model.failureReason`, the cause the failed line says.
+    expect(call).toMatch(/\[reading, availability, providerConfigured, profileHasProject, model\.failed, model\.failureReason, wait, signInForKey\]/);
   });
 
   const details = source.slice(source.indexOf('<DecisionBlock\n            part="details"'), source.indexOf('<DecisionBlock part="progress"'));

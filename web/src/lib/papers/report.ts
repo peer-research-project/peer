@@ -207,6 +207,12 @@ export interface PaperReport {
   provenance: PaperReportProvenance;
   /** True when no model produced this report; the page shows no model layer. */
   noLlm?: boolean;
+  /**
+   * 2-B5-01: why the model could not finish, on an empty (`noLlm`) report from a model that was asked.
+   * Absent on a report cached before this field, and wherever the cause is unknown: the page then says
+   * only that the model could not finish.
+   */
+  failureReason?: ReportFailureReason;
   /** Which depth was used to produce this report. */
   depth?: PaperReportDepth;
   /** Set when deep was requested but failed (paywall / no PDF / no HTML). */
@@ -270,13 +276,22 @@ export function reviewPaperLabel(paper: Paper): "Review" | "Survey" | null {
 }
 
 /**
+ * 2-B5-01 (C4): why a model that was asked did not finish. `timeout`: it ran out of time (the provider's,
+ * or the request's); `provider_error`: the provider answered with an error or nothing; `bad_reply`: it
+ * answered in a form Peer could not read; `stream_error`: the report stream broke before a report arrived.
+ */
+export type ReportFailureReason = "timeout" | "provider_error" | "bad_reply" | "stream_error";
+export const REPORT_FAILURE_REASONS: readonly ReportFailureReason[] = ["timeout", "provider_error", "bad_reply", "stream_error"];
+
+/**
  * The report a reader gets when no model ran: nothing, typed. `basis` is a
  * required field of the wire shape and names the tier the empty report stands
  * in for (nothing beyond the abstract was read); `noLlm` is the truth the page
  * reads, and a `noLlm` report is neither cached nor rendered.
  */
-export function emptyReport(depth: PaperReportDepth): PaperReport {
+export function emptyReport(depth: PaperReportDepth, failureReason?: ReportFailureReason): PaperReport {
   return {
+    ...(failureReason ? { failureReason } : {}),
     skim: [],
     whatItProposes: { summary: "", methods: [] },
     resultsAndSignificance: { summary: "", keyResults: [] },
@@ -722,6 +737,9 @@ export function sanitizePaperReport(
   }
 
   if (r.noLlm === true) report.noLlm = true;
+  if (report.noLlm && REPORT_FAILURE_REASONS.includes(r.failureReason as ReportFailureReason)) {
+    report.failureReason = r.failureReason as ReportFailureReason;
+  }
   if (DEPTHS.includes(r.depth as PaperReportDepth)) report.depth = r.depth as PaperReportDepth;
   const paywallNotice = text(r.paywallNotice, REPORT_CAPS.summaryChars);
   if (paywallNotice) report.paywallNotice = paywallNotice;
