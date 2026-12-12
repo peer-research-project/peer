@@ -20,6 +20,7 @@ import type { ReadingEquation } from "@/lib/papers/reading";
 import { splitMath } from "@/lib/text/math";
 import { citationRanges, firstKeyword } from "./keyword-emphasis";
 import { IconCheck, IconCopy } from "@/components/icons";
+import { equationName, fetchEquationPicture, textLayerLabel } from "./equation-picture";
 
 /** Some sources wrap the TeX in delimiters even when the whole field is math. */
 export function normalizeEquationTex(tex: string): string {
@@ -132,7 +133,99 @@ export function MathText({ text, keywords, citations = false }: { text: string; 
   );
 }
 
+/** The view of a PDF equation drawn from its page: the picture is the equation. If the picture is not there the
+ *  view says so in words and never puts the PDF's text in its place; the text, when it shows no sign of being
+ *  garbled, is a collapsed "Text layer" for copying and searching. Presentational, so it is tested as markup. */
+export function PictureEquationView({
+  equation,
+  failed,
+  status,
+  copying,
+  onFail,
+  onCopyText,
+  onCopyImage,
+}: {
+  equation: ReadingEquation;
+  failed: boolean;
+  status: string;
+  copying: boolean;
+  onFail: () => void;
+  onCopyText: () => void;
+  onCopyImage: () => void;
+}) {
+  const name = equationName(equation);
+  const layer = textLayerLabel(equation);
+  return (
+    <div className="reader-equation reader-equation-picture" data-equation-picture={failed ? "failed" : "shown"}>
+      <div className="reader-equation-toolbar">
+        <span className="reader-equation-number">{equation.number || "Formula"}</span>
+        <div className="reader-equation-actions">
+          {layer && <button type="button" onClick={onCopyText} title="Copy the text layer"><IconCopy size={15} /> Copy text</button>}
+          {!failed && (
+            <button type="button" onClick={onCopyImage} disabled={copying}>
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m4 17 5-5 4 4 2-2 5 5"/></svg>
+              {copying ? "Copying…" : "Copy image"}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="reader-equation-scroll" role="region" aria-label={`${name}, scroll horizontally if needed`} tabIndex={0}>
+        {failed ? (
+          <p className="reader-equation-missing">{name}: picture not available</p>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element -- an owner-only route's PNG, sized by itself
+          <img className="reader-equation-image" src={equation.imageUrl} alt={name} loading="lazy" decoding="async" onError={onFail} />
+        )}
+      </div>
+      {layer && (
+        <details className="reader-equation-textlayer">
+          <summary>{layer}</summary>
+          <code className="reader-equation-plain">{equation.text}</code>
+        </details>
+      )}
+      <span className="reader-equation-status" role="status" aria-live="polite">{status && <>{!status.startsWith("Could not") && <IconCheck size={13} />}{status}</>}</span>
+    </div>
+  );
+}
+
+function PictureEquation({ equation }: { equation: ReadingEquation }) {
+  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState("");
+  const [copying, setCopying] = useState(false);
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  const copyText = async () => {
+    if (!equation.text) return;
+    try { await navigator.clipboard.writeText(equation.text); setStatus("Text layer copied"); }
+    catch { setStatus("Could not copy. Check clipboard access."); }
+  };
+  const copyImage = async () => {
+    if (!equation.imageUrl || copying) return;
+    setCopying(true);
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard unavailable");
+      // The copied picture is the crop from the page, not the PDF's text drawn onto a canvas.
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": fetchEquationPicture(equation.imageUrl) })]);
+      setStatus("Image copied");
+    } catch {
+      setStatus("Could not copy image.");
+    } finally {
+      setCopying(false);
+    }
+  };
+  return <PictureEquationView equation={equation} failed={failed} status={status} copying={copying} onFail={() => setFailed(true)} onCopyText={copyText} onCopyImage={copyImage} />;
+}
+
 export function Equation({ equation }: { equation: ReadingEquation }) {
+  // A PDF equation with a place on its page is its picture; TeX from an HTML paper is drawn as before.
+  if (equation.imageUrl && !equation.latex) return <PictureEquation equation={equation} />;
+  return <TextEquation equation={equation} />;
+}
+
+function TextEquation({ equation }: { equation: ReadingEquation }) {
   const [status, setStatus] = useState("");
   const [copying, setCopying] = useState(false);
   const formula = useRef<HTMLDivElement>(null);
