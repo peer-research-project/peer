@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOutline, type PdfPageText, type PdfTextItem } from "./pdf-outline";
+import { buildOutline, groupSideBySideCaptions, type PdfLine, type PdfPageText, type PdfTextItem } from "./pdf-outline";
 
 // G2 (PDF garbled text, round 3): structure rules for scans and short papers. Every text is invented.
 
@@ -245,5 +245,28 @@ describe("2-B5-05 an unlabelled abstract ahead of a labelled Introduction", () =
   it("promotes nothing from a block that is too short, and nothing when two blocks qualify", () => {
     expect((buildOutline(cover(SUMMARY.slice(0, 1))).sections ?? [])[0].heading).toBe("Introduction");
     expect((buildOutline(cover(SUMMARY, true)).sections ?? [])[0].heading).toBe("Introduction");
+  });
+});
+
+describe("column-aware captions: groupSideBySideCaptions", () => {
+  const ln = (text: string, x: number, y: number): PdfLine => ({ page: 1, text, x, y, size: 8, font: "cap" });
+  // Three captions side by side under a row of figures, read in the interleaved order a two-column reader gives them,
+  // with the tail of one caption sent after the page's prose.
+  const f3 = ln("Fig. 3. The cross section of the", 64, 552);
+  const f3b = ln("particle with 5 mass% CoO.", 64, 543);
+  const f5 = ln("Fig. 5. Cross section of the CoO/NiO compos-", 148, 552);
+  const f5b = ln("ite with 5 mass% CoO content.", 148, 543);
+  const f4 = ln("Fig. 4. SEM photograph of the CoO/NiO com-", 238, 556);
+  const f4b = ln("posite obtained by sintering at 850 C.", 238, 547);
+  const prose: PdfLine = { page: 1, text: "A line of body prose, set larger, runs on here.", x: 64, y: 491, size: 9, font: "cap" };
+
+  it("moves each caption's lines to follow its opening", () => {
+    const out = groupSideBySideCaptions([f4, f3, f5, f4b, f3b, prose, f5b], 10);
+    expect(out.map((l) => l.text.slice(0, 8))).toEqual(["Fig. 4. ", "posite o", "Fig. 3. ", "particle", "Fig. 5. ", "ite with", "A line o"]);
+  });
+
+  it("leaves a page with one caption opening in its row alone", () => {
+    const lines = [f3, prose, f3b];
+    expect(groupSideBySideCaptions(lines, 10)).toBe(lines);
   });
 });

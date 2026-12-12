@@ -461,6 +461,64 @@ function captionEnd(
   return end;
 }
 
+/** Two caption openings are side by side when they stand within this many points of one row. */
+const CAPTION_ROW_REACH = 6;
+/** ...and at least this far apart across the page. */
+const CAPTION_COLUMN_APART = 20;
+
+/**
+ * Column-aware figure captions (G2, A2 paper 4 item 8). Captions printed side by side under a row of figures ("Fig. 3",
+ * "Fig. 5", "Fig. 4", each in a column of its own, eight points small) are read by the page's two-column reader in an
+ * order that interleaves their lines and sends the tail of one past the prose of the other column, so each caption lost
+ * its second half (the halves leaked into the next section) or was welded to its neighbour's. In a row of two or more
+ * caption openings, each opening takes the chain of lines that continue it in ITS column — the same face and size, the
+ * nearest opening to the left of the line is this one, one line pitch and a half at most below the line before — and
+ * the chain is moved to follow the opening. Lines are moved, never changed; a page with one caption opening in a row,
+ * or a line that no chain takes, is as it was.
+ */
+export function groupSideBySideCaptions(lines: PdfLine[], pitch: number): PdfLine[] {
+  if (pitch <= 0) return lines;
+  const starts = lines.filter((line) => !line.block && captionOf(line) !== null);
+  const rowMates = (start: PdfLine) =>
+    starts.filter((other) => other.page === start.page && Math.abs(other.y - start.y) <= CAPTION_ROW_REACH && Math.abs(other.x - start.x) >= CAPTION_COLUMN_APART);
+  const row = starts.filter((start) => rowMates(start).length > 0);
+  if (row.length === 0) return lines;
+  const claimed = new Map<PdfLine, PdfLine[]>();
+  const taken = new Set<PdfLine>();
+  for (const start of row) {
+    const left = row.filter((o) => o.page === start.page && Math.abs(o.y - start.y) <= CAPTION_ROW_REACH + 3 * pitch);
+    const chain: PdfLine[] = [];
+    let current = start;
+    for (;;) {
+      const next = lines
+        .filter((c) => {
+          if (c.page !== start.page || c.block || taken.has(c) || c === start || captionOf(c) !== null) return false;
+          if (c.font !== start.font || Math.abs(c.size - start.size) > 0.6) return false;
+          const gap = current.y - c.y;
+          if (gap <= 0 || gap > pitch * 1.5) return false;
+          // the opening nearest to the left of this line (2 pt of slack) is this caption
+          const owner = left.filter((o) => o.x <= c.x + 2).sort((a, b) => b.x - a.x)[0];
+          return owner === start;
+        })
+        .sort((a, b) => b.y - a.y)[0];
+      if (!next) break;
+      chain.push(next);
+      taken.add(next);
+      current = next;
+    }
+    if (chain.length > 0) claimed.set(start, chain);
+  }
+  if (claimed.size === 0) return lines;
+  const out: PdfLine[] = [];
+  for (const line of lines) {
+    if (taken.has(line)) continue;
+    out.push(line);
+    const chain = claimed.get(line);
+    if (chain) out.push(...chain);
+  }
+  return out;
+}
+
 /**
  * Whether a line is a display equation, printed on a line of its own.
  *
@@ -3371,7 +3429,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   }
   const body = bodyStyle(drawn);
   // P12-70 (§1h.445): the capital of a drop cap that spans several lines goes to the start of the paragraph's first line.
-  const lines = placeDropCaps(drawn, body);
+  const lines = groupSideBySideCaptions(placeDropCaps(drawn, body), linePitch(drawn));
   const furniture = furnitureOf(lines, pages.length, body);
   const title = titleOf(lines, body, pages[0]?.embeddedTitles);
   // P9-09: the paper's own words, read once from every line, decide each hyphen a line ends in.
