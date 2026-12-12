@@ -44,7 +44,16 @@ function page(runs: PdfTextItem[], after: PdfTextItem[] = [591, 579, 567].map(fi
 }
 
 const read = (items: PdfTextItem[]) => buildOutline([{ page: 1, items }]);
-const equationsOf = (runs: PdfTextItem[], after?: PdfTextItem[]) => read(page(runs, after)).equations ?? [];
+
+// 2-C2 (G2, contract C2): an equation now also carries the `page` and `box` it is printed at. These tests are about the
+// text and the number, so they compare the equation without the two new fields (the box has its own tests in
+// pdf-outline.g2.test.ts).
+const plainEquations = (equations: readonly object[] | undefined) =>
+  (equations ?? []).map((eq) => {
+    const { page: _page, box: _box, ...rest } = eq as { page?: number; box?: unknown };
+    return rest;
+  });
+const equationsOf = (runs: PdfTextItem[], after?: PdfTextItem[]) => plainEquations(read(page(runs, after)).equations);
 
 describe("a display island reads left to right: a stacked fraction as numerator / denominator at its gap (P9-15)", () => {
   it("writes the numerator, a slash and the denominator where the base line has its gap", () => {
@@ -56,7 +65,7 @@ describe("a display island reads left to right: a stacked fraction as numerator 
         item("m I(ab)", { x: 148, y: DOWN }),
       ]),
     );
-    expect(outline.equations).toEqual([{ text: "Q(ab) = I(ab) / m I(ab) × 100" }]);
+    expect(plainEquations(outline.equations)).toEqual([{ text: "Q(ab) = I(ab) / m I(ab) × 100" }]);
     // The marker keeps its place between the two sentences, and nothing else of the island is a paragraph.
     const paragraphs = (outline.sections?.[0].text ?? "").split("\n\n");
     const at = paragraphs.indexOf(blockMarker(0));
@@ -337,6 +346,6 @@ describe("an island in the right column of a two-column page (P9-15)", () => {
   it("writes the fraction of a right-column island at its gap", () => {
     // The page is read as two columns: the island's base line starts at the left column's edge plus its own indent.
     expect(linesOfPage({ page: 1, items }).find((line) => line.text === "Q(ab) = × 100")?.x).toBeLessThan(100);
-    expect(buildOutline([{ page: 1, items }]).equations).toEqual([{ text: "Q(ab) = I(ab) / m I(ab) × 100" }]);
+    expect(plainEquations(buildOutline([{ page: 1, items }]).equations)).toEqual([{ text: "Q(ab) = I(ab) / m I(ab) × 100" }]);
   });
 });

@@ -79,6 +79,10 @@ export interface PdfLine {
   /** 1-B3-02 (G2): the row's last run (trimmed) and the gap before it in points, when the row has two or more runs.
    *  A display equation's number is a run of its own at the right margin; a citation inside a sentence is not. */
   tail?: { text: string; gap: number };
+  /** The ink of the row, for the box of an equation (contract C2): the left edge of its first and the right edge of its
+   *  last run that holds a character (`x` itself is the row's first run, a blank one included). */
+  left?: number;
+  right?: number;
   /** P12-70: set on a row that holds a drop cap: its largest runs hold one or two characters (`letters`) and every other
    *  run is set at less than 1 / `DROP_CAP_RATIO` of them. `rest` is the size of the largest of the other runs (the
    *  words beside the cap) and `textX` where they start; `joined` that `lineOf` wrote the letters and the word after them
@@ -114,6 +118,15 @@ export interface OutlineCaption {
 export interface OutlineEquation {
   text: string;
   number?: string;
+  /** Contract C2 (G2): the page the equation is printed on, as the extractor numbers its pages (1-based). */
+  page?: number;
+  /**
+   * Contract C2 (G2): where it is printed, `[x0, y0, x1, y1]` in the PDF page's RAW user space exactly as pdf.js text
+   * items report it (item `transform[4]` and `transform[5]`: y grows UP; NOT relative to the CropBox), with `x0 < x1`
+   * and `y0 < y1`. The box spans the gap between the prose line above and the prose line below in the equation's
+   * column and holds no prose line; it may be wider than the equation (a column's width, plus the number at the margin).
+   */
+  box?: [number, number, number, number];
 }
 
 export interface PdfOutline {
@@ -1031,8 +1044,16 @@ function lineOf(
     titleSize: characterSize(runs),
     font: longestRun(runs).fontName,
     ...tailOf(runs),
+    ...inkOf(runs),
     ...(capRow ? { cap: { rest: capRow.rest, letters: capRow.letters, textX: round(capRow.textX), ...(capWasJoined ? { joined: true as const } : {}) } } : {}),
   };
+}
+
+/** The left and right edge of the runs of a row that hold a character. */
+function inkOf(runs: readonly PdfTextItem[]): { left: number; right: number } {
+  const ink = runs.filter((run) => run.str.trim());
+  const used = ink.length > 0 ? ink : runs;
+  return { left: round(Math.min(...used.map((i) => i.x))), right: round(Math.max(...used.map((i) => i.x + (i.width || 0)))) };
 }
 
 /** The row's last run and the gap before it; nothing for a row of one run. */
@@ -1728,6 +1749,66 @@ function unlabelledAbstractOf(
     );
   });
   return found.length === 1 ? found[0] : null;
+}
+
+/** The box of an equation reaches this share of the prose line's size below its baseline (its descenders) ... */
+const BOX_DESCENT = 0.3;
+/** ... and stops this share of the next prose line's size above its baseline (below its ascenders and capitals). */
+const BOX_ASCENT = 0.85;
+/** A line is prose, for the box, from this many characters (or a word of lower-case letters) and this share of the body's size. */
+const BOX_PROSE_CHARS = 25;
+const BOX_PROSE_SIZE = 0.8;
+/** A short lead-in ("constant:", "of the form") is prose too: it holds a whole word of four lower-case letters or more (not a subscript such as "N(crit)"). */
+/** ... unless it carries a digit or an operator ("qmon qmon6" is a fraction's row). */
+const BOX_NOTATION = /[\d=+\-\u2212\u00d7\u00b7/^|\u2211\u222b]/u;
+/** A row of notation beside the equation (a numerator that ends where the equation starts) is in its box within this many points. */
+const BOX_SIDE_REACH = 10;
+const LOWER_WORD = /(?:^|\s)\p{Ll}{4,}[:.,;]?(?:\s|$)/u;
+
+/**
+ * Contract C2 (G2): the page and the box of an equation made of `rows`: the gap between the prose line above and the
+ * prose line below it in its column, in raw user space (see `OutlineEquation.box`). Prose is a line that is a whole
+ * row of words (25 characters or more, at 0.8 of the body's size or more), not an equation, not the page's furniture or
+ * margin print, and whose x-range meets the equation's. Without a prose line above (or below) the box stops two and a
+ * half heights over (or two under) the rows, room for a fraction's numerator or denominator. Rows tighter than the gap (a stack's fragments, the bracket
+ * glyph rows) are inside it by construction, and widen the box to their own edges.
+ */
+function equationBoxOf(
+  rows: readonly PdfLine[],
+  all: readonly PdfLine[],
+  body: { size: number },
+  skip: (line: PdfLine) => boolean,
+): { page: number; box: [number, number, number, number] } {
+  const page = rows[0].page;
+  const right = (line: PdfLine) => line.right ?? line.x + line.text.length * line.size * 0.5;
+  const left = (line: PdfLine) => line.left ?? line.x;
+  let x0 = Math.min(...rows.map(left));
+  let x1 = Math.max(...rows.map(right));
+  const top = Math.max(...rows.map((r) => r.y));
+  const bottom = Math.min(...rows.map((r) => r.y));
+  const size = Math.max(...rows.map((r) => r.size));
+  const meets = (line: PdfLine) => left(line) < x1 + BOX_SIDE_REACH && right(line) > x0 - BOX_SIDE_REACH;
+  const prose = all.filter(
+    (line) =>
+      line.page === page && !line.block && !rows.includes(line) && !skip(line) && line.size >= body.size * BOX_PROSE_SIZE &&
+      (line.text.trim().length >= BOX_PROSE_CHARS || (LOWER_WORD.test(line.text) && !BOX_NOTATION.test(line.text))) && !equationOf(line) && meets(line),
+  );
+  const above = prose.filter((line) => line.y > top).sort((a, b) => a.y - b.y)[0];
+  const below = prose.filter((line) => line.y < bottom).sort((a, b) => b.y - a.y)[0];
+  let y1 = above ? above.y - above.size * BOX_DESCENT : top + size * 2.5;
+  let y0 = below ? below.y + below.size * BOX_ASCENT : bottom - size * 2.2;
+  if (y1 <= y0 || y1 < top || y0 > bottom) {
+    y1 = top + size * 0.85;
+    y0 = bottom - size * BOX_DESCENT;
+  }
+  // The rows of notation in the gap (a fraction's bar, a big bracket) widen the box to their own edges.
+  for (const line of all) {
+    if (line.page !== page || line.block || prose.includes(line) || !meets(line) || line.y > y1 || line.y < y0) continue;
+    x0 = Math.min(x0, left(line));
+    x1 = Math.max(x1, right(line));
+  }
+  const r = (n: number) => Math.round(n * 10) / 10;
+  return { page, box: [r(x0 - 3), r(y0), r(x1 + 3), r(y1)] };
 }
 
 /** A control character (U+0000-001F) with a neighbour that is not a letter or a digit: the glyph a font could not map. */
@@ -2630,7 +2711,7 @@ const meets = (text: PdfLine, head: { reach: number }, below: PdfLine) =>
  * unfinished row that opens with no such numerator, with a lower-case line after it, is a half of the same
  * family and joins the sentence where it stands.
  */
-export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (text: string) => string): FlowLine[] {
+export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (text: string, rows?: readonly PdfLine[]) => string): FlowLine[] {
   if (leading <= 0) return [...lines];
   const tight = (a: PdfLine, b: PdfLine) => a.page === b.page && a.y > b.y && a.y - b.y <= STACK_TIGHT * leading;
   const unfinished = (line: PdfLine | undefined): line is PdfLine => !!line && !line.block && !SENTENCE_END.test(line.text.trim());
@@ -2647,7 +2728,7 @@ export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (te
         // P9-15: a display island is written on one line, left to right, where it holds a stack or a limit;
         // any other island keeps its rows, top to bottom.
         const text = writeIsland(rows, leading) ?? rows.map((row) => row.text).join("\n");
-        out.push({ ...rows[0], text: lift(text), y: last.y, block: true });
+        out.push({ ...rows[0], text: lift(text, rows), y: last.y, block: true });
       } else if (/^\p{Ll}/u.test(after)) {
         out.push({ ...rows[0], text: rows.map((row) => row.text).join(" "), x: before.x, y: last.y, continues: true });
       } else {
@@ -3542,8 +3623,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   const leading = leadingOf(read, body);
   const flush = () => {
     if (heading !== null) canonical = inherit(heading, canonical);
-    const lifted = foldStacks(held, leading, (rows) => {
-      equations.push({ text: rows });
+    const lifted = foldStacks(held, leading, (rows, source) => {
+      equations.push({ text: rows, ...(source && source.length > 0 ? equationBoxOf(source, lines, body, (l) => isFurniture(l, furniture) || isMarginPrint(l)) : {}) });
       return blockMarker(equations.length - 1);
     });
     const text = joinProse(lifted, { vocab });
@@ -3686,7 +3767,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     if (equation) {
       // The equation keeps its place in the prose as a marker paragraph,
       // and its symbols go beside the sections rather than into them.
-      equations.push(equation);
+      equations.push({ ...equation, ...equationBoxOf([line], lines, body, (l) => isFurniture(l, furniture) || isMarginPrint(l)) });
       held.push({ ...line, text: blockMarker(equations.length - 1), block: true });
       continue;
     }

@@ -334,7 +334,12 @@ function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false)
     .filter((cap) => cap.caption.length > 0);
 
   const equations = (extractor.equations ?? [])
-    .map((eq) => ({ text: cleanPaperText(eq.text), ...(eq.number ? { number: eq.number } : {}) }))
+    .map((eq) => ({
+      text: cleanPaperText(eq.text),
+      ...(eq.number ? { number: eq.number } : {}),
+      // Contract C2: where the equation is printed, for the picture of it.
+      ...(typeof eq.page === "number" && eq.box ? { page: eq.page, box: eq.box } : {}),
+    }))
     .filter((eq) => eq.text.length > 0);
 
   const doc: ExtractedDocument = {

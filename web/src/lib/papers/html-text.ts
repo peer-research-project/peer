@@ -99,9 +99,10 @@ export interface ExtractedEquation {
   text?: string;
   /** "(3)", as the paper numbered it. */
   number?: string;
-  /** C2 (PDF garbled text): the 1-based page a PDF printed it on, and its box in PDF user space — points, origin at
-   *  the page's bottom left — so the reader can show a picture cut from the page. G2 owns these two fields. */
+  /** PDFs only (contract C2): the page it is printed on (1-based) ... */
   page?: number;
+  /** ... and where: `[x0, y0, x1, y1]` in the page's RAW pdf.js user space (y grows up; not CropBox-relative), the gap
+   *  between the prose line above and the prose line below in its column. */
   box?: [x0: number, y0: number, x1: number, y1: number];
 }
 
