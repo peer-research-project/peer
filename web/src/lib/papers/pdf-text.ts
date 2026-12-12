@@ -32,6 +32,7 @@ import type { ExtractedDocument, ExtractedSection, ExtractedFigureCaption } from
 import { pictureNumber } from "./reading";
 import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { readBoundedResponse } from "./bounded-response";
+import { composeAccents } from "./accent-compose";
 import { FontRepair, readPageOps, sweepUnlearned } from "./font-repair";
 import { countUnreadable } from "@/lib/text/unreadable";
 
@@ -238,7 +239,7 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
     }
     repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName));
   }
-  const pages: PdfPageText[] = repair.repair(rawItems).map((items, i) => ({ page: i + 1, items }));
+  const pages: PdfPageText[] = repair.repair(rawItems).map((items, i) => ({ page: i + 1, items: composeAccents(items) }));
   const embedded = pages.length > 0 ? await embeddedTitlesOf(doc) : [];
   if (embedded.length > 0) pages[0].embeddedTitles = embedded;
   return { pages, infoTitle: await infoTitleOf(doc), repair };
