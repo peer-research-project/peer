@@ -46,6 +46,8 @@ export interface MarkdownAnswer extends MarkdownClaim {
 export interface MarkdownQuestionAnswers {
   question: string;
   verdict: "answered" | "partly" | "not_addressed" | "unverified";
+  /** 1-B4-04: why an `unverified` verdict is one; absent on an older report. */
+  unverifiedReason?: "scan" | "text";
   answers: MarkdownAnswer[];
   readNext: { sectionId: string; why: string; kind: "answer" | "background" }[];
 }
@@ -163,7 +165,11 @@ export function questionEntryLines(entry: MarkdownQuestionAnswers, map?: Reading
       case "not_addressed":
         return FOR_YOUR_QUESTIONS.notAddressed(entry.question);
       case "unverified":
-        return FOR_YOUR_QUESTIONS.unverified;
+        return entry.unverifiedReason === "scan"
+          ? FOR_YOUR_QUESTIONS.unverifiedScan
+          : entry.unverifiedReason === "text"
+            ? FOR_YOUR_QUESTIONS.unverifiedText
+            : FOR_YOUR_QUESTIONS.unverified;
     }
   })();
   return {

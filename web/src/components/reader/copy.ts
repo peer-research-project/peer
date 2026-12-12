@@ -58,6 +58,11 @@ export const FOR_YOUR_QUESTIONS = {
   /** P2-08b (§1g.21 (2)): the model offered answers and every one failed
    *  verification — Peer's own words, never a claim about the paper. */
   unverified: "Peer could not verify an answer in the paper's own words.",
+  /** 1-B4-04: the same, with the reason. A scan's text has reading errors, so a quote cannot be matched exactly. */
+  unverifiedScan:
+    "Peer could not check an answer against this PDF. Its text comes from a scan with reading errors, so quotes cannot be matched exactly. Read the marked sections.",
+  /** 1-B4-04: clean text the model's quotes still did not match. */
+  unverifiedText: "Peer could not verify an answer in the paper's own words. The paper may still cover it; read the marked sections.",
   readNext: "Read next",
   background: "background",
 } as const;

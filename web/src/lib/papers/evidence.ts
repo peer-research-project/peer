@@ -507,7 +507,14 @@ export function verifyReportEvidence(
             : entry.answers.length > 0
               ? "unverified"
               : "not_addressed";
-      return { ...entry, verdict, answers, readNext };
+      // 1-B4-04: say why nothing verified: a scan's reading errors, or clean text the model could not quote.
+      return {
+        ...entry,
+        verdict,
+        answers,
+        readNext,
+        ...(verdict === "unverified" ? { unverifiedReason: corpus.doc?.textQuality?.ocrLayer ? ("scan" as const) : ("text" as const) } : {}),
+      };
     });
   }
 

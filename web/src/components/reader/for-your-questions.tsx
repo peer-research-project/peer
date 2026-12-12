@@ -58,6 +58,11 @@ export function readNextLabel(
     .join(" ");
 }
 
+/** 1-B4-04: the reason's own line; a report cached before the reason existed keeps today's line. */
+export function unverifiedLine(reason: QuestionAnswers["unverifiedReason"]): string {
+  return reason === "scan" ? FOR_YOUR_QUESTIONS.unverifiedScan : reason === "text" ? FOR_YOUR_QUESTIONS.unverifiedText : FOR_YOUR_QUESTIONS.unverified;
+}
+
 function verdict(question: QuestionAnswers): string {
   switch (question.verdict) {
     case "answered":
@@ -67,7 +72,7 @@ function verdict(question: QuestionAnswers): string {
     case "not_addressed":
       return FOR_YOUR_QUESTIONS.notAddressed(question.question);
     case "unverified":
-      return FOR_YOUR_QUESTIONS.unverified;
+      return unverifiedLine(question.unverifiedReason);
   }
 }
 

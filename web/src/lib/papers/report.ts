@@ -60,6 +60,12 @@ export interface QuestionAnswers {
   answers: Claim[];
   /** ≤4, each naming a section of the paper's body. */
   readNext: ReadNextItem[];
+  /**
+   * 1-B4-04: only with the verdict `unverified`, why nothing could be verified: `scan` — the PDF's text is an
+   * OCR layer with reading errors, so quotes cannot be matched exactly; `text` — the text is clean, so the paper
+   * may simply not say it in words the model could quote. Absent on a report cached before this field.
+   */
+  unverifiedReason?: "scan" | "text";
 }
 
 /** A term the reader needs for the answers: the paper's own definition

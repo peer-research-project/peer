@@ -119,6 +119,12 @@ export interface ExtractedDocument {
   /** C1 (PDF garbled text): how far the text layer can be trusted. G1 owns this field and sets it. */
   textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
   reason?: string | null;
+  /**
+   * C1: how trustworthy the text is. `ocrLayer`: the PDF's text came from a scan's old OCR layer and may hold
+   * misreads. `unmappedGlyphs`: characters that could not be read and show the visible marker. Absent: nothing to
+   * report (the extractor sets it only when there is something).
+   */
+  textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────
