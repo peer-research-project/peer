@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOutline, groupSideBySideCaptions, type PdfLine, type PdfPageText, type PdfTextItem } from "./pdf-outline";
+import { buildOutline, equationOf, groupSideBySideCaptions, type PdfLine, type PdfPageText, type PdfTextItem } from "./pdf-outline";
 
 // G2 (PDF garbled text, round 3): structure rules for scans and short papers. Every text is invented.
 
@@ -268,5 +268,25 @@ describe("column-aware captions: groupSideBySideCaptions", () => {
   it("leaves a page with one caption opening in its row alone", () => {
     const lines = [f3, prose, f3b];
     expect(groupSideBySideCaptions(lines, 10)).toBe(lines);
+  });
+});
+
+describe("1-B3-02 equation labels", () => {
+  const eq = (text: string, tail?: { text: string; gap: number }): PdfLine => ({ page: 1, text, x: 60, y: 500, size: 10, font: "m", ...(tail ? { tail } : {}) });
+
+  it("reads a spaced number, an l for the digit 1 and a letter-comma number, as a run of its own at the margin", () => {
+    expect(equationOf(eq("J = K S exp ( 1 )", { text: "( 1 )", gap: 80 }))?.number).toBe("(1)");
+    expect(equationOf(eq("J = K S exp ( l )", { text: "( l )", gap: 80 }))?.number).toBe("(1)");
+    expect(equationOf(eq("a = b + c (7a,b,c)", { text: "(7a,b,c)", gap: 80 }))?.number).toBe("(7a,b,c)");
+  });
+
+  it("still reads a number on a one-run row (an OCR line written whole) by its words", () => {
+    expect(equationOf(eq("a = b + c (2)"))?.number).toBe("(2)");
+  });
+
+  it("refuses a citation of an equation, a figure or a table, and a number that is no run of its own (it is the tail of a sentence's run)", () => {
+    expect(equationOf(eq("is as in Eq. (3)"))).toBeNull();
+    expect(equationOf(eq("J- h = 2 presentation (Fig. 1a) according to Eq. (12)", { text: "(12)", gap: 80 }))).toBeNull();
+    expect(equationOf(eq("the rate is = 0.5 and as shown in (3)", { text: "in (3)", gap: 2 }))).toBeNull();
   });
 });

@@ -76,6 +76,9 @@ export interface PdfLine {
   runs?: readonly PdfTextItem[];
   raised?: ReadonlySet<PdfTextItem>;
   lowered?: ReadonlySet<PdfTextItem>;
+  /** 1-B3-02 (G2): the row's last run (trimmed) and the gap before it in points, when the row has two or more runs.
+   *  A display equation's number is a run of its own at the right margin; a citation inside a sentence is not. */
+  tail?: { text: string; gap: number };
   /** P12-70: set on a row that holds a drop cap: its largest runs hold one or two characters (`letters`) and every other
    *  run is set at less than 1 / `DROP_CAP_RATIO` of them. `rest` is the size of the largest of the other runs (the
    *  words beside the cap) and `textX` where they start; `joined` that `lineOf` wrote the letters and the word after them
@@ -302,6 +305,12 @@ const MATH_SYMBOL = /[=+×÷√∑∏∫∂≈≤≥∈∉±−·∞→←↔≡
 /** An equation is one printed line; past this it is a paragraph with an
  *  equals sign in it. */
 const EQUATION_MAX = 120;
+/** 1-B3-02: an equation's number: "(3)", "(3a)", "( 1 )" (an OCR layer spaces it), "( l )" (the digit read as a letter l or I)
+ *  and "(7a,b,c)" (one equation printed in parts). Captured without its brackets. */
+const EQUATION_LABEL = /\(\s*((?:\d{1,3}|[lI])\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)\s*$/;
+/** The words before a bracketed number that make it a reference to an equation, a figure or a table. */
+const CITES_ELSEWHERE = /\b(?:Eqs?|Equations?|Figs?|Figures?|Tables?|see|and)\.?\s*$/i;
+
 /** A caption stops being a caption somewhere; past this it is the prose
  *  under the figure that never opened a gap. With a page's columns kept apart
  *  a caption runs to its end, and a plate's runs to 1,754 characters. */
@@ -541,9 +550,16 @@ export function groupSideBySideCaptions(lines: PdfLine[], pitch: number): PdfLin
 export function equationOf(line: PdfLine): OutlineEquation | null {
   const text = line.text.trim();
   if (!text || text.length > EQUATION_MAX) return null;
-  const numbered = /\((\d{1,3}[a-z]?)\)\s*$/.exec(text);
+  const numbered = EQUATION_LABEL.exec(text);
   if (!numbered || !MATH_SYMBOL.test(text)) return null;
-  return { text: text.slice(0, numbered.index).trim(), number: `(${numbered[1]})` };
+  // 1-B3-02 (G2): "Eq. (12)", "(see Fig. 2)", "in equation (3)": a citation of an equation, not the number of one.
+  if (CITES_ELSEWHERE.test(text.slice(0, numbered.index))) return null;
+  // The number is a run of its own (the gap before it is no test: real ones stand 0.3 em to 20 em from the equation). A row that has the
+  // geometry and does not show it (a citation inside a sentence) is prose; a row with one run only (an OCR layer that
+  // writes the line whole) has none to judge and is read by its words.
+  if (line.tail && !(EQUATION_LABEL.test(line.tail.text) && line.tail.text.startsWith("("))) return null;
+  const number = numbered[1].replace(/\s+/g, "").replace(/^[lI]/, "1");
+  return { text: text.slice(0, numbered.index).trim(), number: `(${number})` };
 }
 
 function round(n: number): number {
@@ -1014,8 +1030,18 @@ function lineOf(
     size: round(Math.max(...runs.map((i) => i.height))),
     titleSize: characterSize(runs),
     font: longestRun(runs).fontName,
+    ...tailOf(runs),
     ...(capRow ? { cap: { rest: capRow.rest, letters: capRow.letters, textX: round(capRow.textX), ...(capWasJoined ? { joined: true as const } : {}) } } : {}),
   };
+}
+
+/** The row's last run and the gap before it; nothing for a row of one run. */
+function tailOf(runs: readonly PdfTextItem[]): { tail?: { text: string; gap: number } } {
+  const ink = runs.filter((run) => run.str.trim());
+  if (ink.length < 2) return {};
+  const last = ink[ink.length - 1];
+  const before = ink[ink.length - 2];
+  return { tail: { text: last.str.trim(), gap: round(last.x - (before.x + (before.width || 0))) } };
 }
 
 /** P12-64: sizes this close (points) are one size when the title is read: a title wraps onto lines set alike. */
