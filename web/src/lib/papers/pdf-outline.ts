@@ -1478,7 +1478,7 @@ function marginPrintOf(
   scan = false,
 ): (line: PdfLine) => boolean {
   const footnote = footnoteOf(lines, body);
-  const foot = scan ? new Set<PdfLine>() : openingFootOf(lines, body, furniture);
+  const foot = scan ? new Set<PdfLine>() : new Set([...openingFootOf(lines, body, furniture), ...columnTailOf(lines, body, furniture)]);
   const edges = new Map<number, { top: number; bottom: number }>();
   for (const line of lines) {
     if (line.size < body.size * FULL_SIZE_RATIO) continue;
@@ -1539,6 +1539,41 @@ function openingFootOf(lines: PdfLine[], body: { size: number; font: string }, f
     else if (Math.abs(line.y - lowest) <= FOOT_ROW_REACH && line.text.trim().length <= FOOT_ROW_MAX_CHARS) foot.add(line);
   }
   return foot;
+}
+
+/** A column tail is set apart from the body line above it by more than this many pitches. */
+const TAIL_GAP_PITCHES = 2;
+
+/**
+ * 2-B7-06 (G2): the opening page's column-tail footnote block — editor, manuscript number, funding, membership,
+ * correspondence — printed small at the foot of the first column with no footnote marker. A run of consecutive lines,
+ * each under 0.8 of the body's size, that follows a line in the body's face and size from which it is set apart by more
+ * than two pitches, and that ends where the column ends (the next line is on another page, jumps up, is furniture, or
+ * there is none), at most `MARGIN_PRINT_ROWS` rows and no caption in it. Opening page only: on later pages the same
+ * rule took real reference entries. Never on a scan (`marginPrintOf` passes nothing there).
+ */
+function columnTailOf(lines: PdfLine[], body: { size: number; font: string }, furniture: Set<string>): Set<PdfLine> {
+  const tail = new Set<PdfLine>();
+  let opening = Infinity;
+  for (const line of lines) opening = Math.min(opening, line.page);
+  const pitch = linePitch(lines) || body.size * 1.2;
+  const small = (line: PdfLine) => line.size < body.size * MARGIN_PRINT_RATIO && !line.block && !isFurniture(line, furniture);
+  const inBody = (line: PdfLine) => line.font === body.font && Math.abs(line.size - body.size) <= BODY_SIZE_SLACK;
+  for (let i = 1; i < lines.length; i++) {
+    const first = lines[i];
+    const above = lines[i - 1];
+    if (first.page !== opening || above.page !== opening || !small(first) || !inBody(above)) continue;
+    if (above.y - first.y <= TAIL_GAP_PITCHES * pitch) continue;
+    let j = i;
+    while (j + 1 < lines.length && lines[j + 1].page === opening && small(lines[j + 1]) && lines[j + 1].y <= lines[j].y) j++;
+    const next = lines[j + 1];
+    const endsColumn = next === undefined || next.page !== opening || next.y > lines[j].y || isFurniture(next, furniture);
+    const run = lines.slice(i, j + 1);
+    const rows = new Set(run.map((line) => Math.round(line.y / 3)));
+    if (endsColumn && rows.size <= MARGIN_PRINT_ROWS && !run.some((line) => captionOf(line) !== null)) for (const line of run) tail.add(line);
+    i = j;
+  }
+  return tail;
 }
 
 /** The cover's overhang stands more than this many pitches above the top of the column the first named part is in. */

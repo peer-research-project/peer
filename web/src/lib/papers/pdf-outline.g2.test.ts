@@ -195,3 +195,23 @@ describe("2-B7-05 a drop cap above a first line set in small caps", () => {
     expect(t).not.toMatch(/Nfor/);
   });
 });
+
+describe("2-B7-06 the opening page's column-tail footnote block", () => {
+  const NOTE = ["R. E. Invented - contributing editor", "Manuscript No. 000000. Received June 1, 1999.", "Supported by invented grants from nowhere."];
+  const pages = (continues: boolean): PdfPageText[] => {
+    const body = [...PROSE, ...PROSE].map((t, i) => item(t, { y: 700 - i * 12 }));
+    const note = NOTE.map((t, i) => item(t, { y: 500 - i * 9, height: 7 }));
+    const after = continues ? PROSE.map((t, i) => item(t, { y: 450 - i * 12 })) : [];
+    const folio = (n: number) => item(String(232 + n), { y: 38, x: 300 });
+    return [{ page: 1, items: [...body, ...note, ...after, folio(1)] }, { page: 2, items: [...body, folio(2)] }, { page: 3, items: [...body, folio(3)] }, { page: 4, items: [...body, folio(4)] }];
+  };
+  const text = (p: PdfPageText[]) => (buildOutline(p).sections ?? []).map((s) => s.text).join(" ");
+
+  it("removes a small block that ends the column, with no footnote marker", () => {
+    expect(text(pages(false))).not.toContain("contributing editor");
+  });
+
+  it("keeps small print that the column's prose goes on under", () => {
+    expect(text(pages(true))).toContain("contributing editor");
+  });
+});
