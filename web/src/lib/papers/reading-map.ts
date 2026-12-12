@@ -1058,6 +1058,14 @@ function keepRoleSlot(
   tiers[pick] = "strong";
 }
 
+/** 2-B6-02: each question route's section scores (the number the tiers were graded from), keyed by section id. Weakly held. */
+const routeScores = new WeakMap<object, Readonly<Record<string, number>>>();
+
+/** The scores `routeQuestion` graded `entry` from, by section id; undefined for a route not made by it (a gist, a hand-built one). */
+export function routeScoresOf(entry: object): Readonly<Record<string, number>> | undefined {
+  return routeScores.get(entry);
+}
+
 /** One question through the paper: the whole body is read for it, and for it alone. */
 function routeQuestion(map: ReadingMap, sections: RouteBody, question: string): QuestionRoute {
   const terms = specificTerms(question);
@@ -1126,7 +1134,15 @@ function routeQuestion(map: ReadingMap, sections: RouteBody, question: string): 
   rows.forEach((row, k) => {
     result[row.id] = { ...routed[k].section, tier: tiers[k], ...(isGroup[k] ? { group: true as const } : {}) };
   });
-  return { question, vague: false, sections: result };
+  const route: QuestionRoute = { question, vague: false, sections: result };
+  // 2-B6-02: the scores behind the tiers, kept beside the route (never in it: the route's shape and what the model is sent are as
+  // they were) for the display rule that decides which rows may look strongest (`route-display.ts`).
+  const kept: Record<string, number> = {};
+  rows.forEach((row, k) => {
+    kept[row.id] = scores[k];
+  });
+  routeScores.set(route, kept);
+  return route;
 }
 
 function routeResult(byQuestion: QuestionRoute[]): RouteResult {

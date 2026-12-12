@@ -564,6 +564,9 @@ export function ReadingMapView({
                 ? // P10-06: "strongest · mentions …", "relevant · mentions …", and for the faintest just "mentions …".
                   mark.tier === "faint"
                   ? <MentionsLine hits={mark.hits} />
+                  : // 2-B6-02: a lit row of Tier 0 says it is a keyword match, not a checked answer (short here, full in the tooltip).
+                  mark.tier === "strong" || mark.tier === "medium"
+                  ? <>{`${ROUTE.tiers[mark.tier]} · `}<span title={ROUTE.keywordFull}>{ROUTE.keyword}</span>{" · "}<MentionsLine hits={mark.hits} /></>
                   : <>{`${ROUTE.tiers[mark.tier]} · `}<MentionsLine hits={mark.hits} /></>
                 : mark.tier === "background"
                   ? ROUTE.backgroundWhy

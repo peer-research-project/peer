@@ -13,7 +13,7 @@
 // (faint) — its counts are still honest facts — it just cannot wear a tier that reads like an answer.
 
 import { ABBREVIATION_GROUPS, canonicalize } from "@/lib/scoring/term-expand";
-import { GIST_QUESTION, specificTerms, type ReadingMap, type RouteResult, type RouteSection, type RouteTier } from "./reading-map";
+import { GIST_QUESTION, MAX_STRONG_ROWS, routeScoresOf, specificTerms, type ReadingMap, type RouteResult, type RouteSection, type RouteTier } from "./reading-map";
 
 /** The single-word forms of the abbreviation table, canonical (the same fold the router matches with). */
 const TABLE_WORDS: ReadonlySet<string> = new Set(
@@ -57,27 +57,56 @@ const ORDER: Readonly<Record<RouteTier, number>> = { none: 0, faint: 1, medium: 
 
 type RouteRow = ReadingMap["sections"][number] & { parentId?: string };
 
+/** 2-B6-02: a row is strongest when it scores at least this share of the best row that may show a tier at all. */
+export const STRONG_TIE_SHARE = 0.9;
+
 /**
- * The route as the Contents and the body draw it: `route` with every row that fails the core-term rule lowered to `faint`. A group
- * row (a heading with only subsections) wears its strongest child's displayed tier, as in the route; give `map` for that — without
- * it a group row is judged by its own (children's) counts. Returns a new route; `route` is not touched and its objects are shared
- * only where nothing changed.
+ * 2-B6-02: of the rows left lit (strongest or relevant) after the core-term rule, the best one is strongest, and so is any row that
+ * scores at least `STRONG_TIE_SHARE` of it (three at most, `MAX_STRONG_ROWS`, the best first); every other lit row is relevant. The route
+ * itself keeps its own, wider grade (a share of 0.6 of the best of ALL rows) — the model's input is built from that, not from this.
+ * Scores are the route's own (`routeScoresOf`); a route made without them (the gist, a hand-built one) is left as it is.
+ */
+function capStrong(entry: RouteResult["byQuestion"][number], sections: Record<string, RouteSection>, mark: () => void): void {
+  const scores = routeScoresOf(entry);
+  if (!scores) return;
+  const lit = Object.keys(sections).filter((id) => !sections[id].group && LIT.has(sections[id].tier) && (scores[id] ?? 0) > 0);
+  if (lit.length === 0) return;
+  const best = Math.max(...lit.map((id) => scores[id]));
+  const ranked = [...lit].sort((a, b) => scores[b] - scores[a]);
+  const strong = new Set(ranked.filter((id) => scores[id] >= best * STRONG_TIE_SHARE - 1e-9).slice(0, MAX_STRONG_ROWS));
+  for (const id of lit) {
+    const tier: RouteTier = strong.has(id) ? "strong" : "medium";
+    if (sections[id].tier !== tier) {
+      sections[id] = { ...sections[id], tier };
+      mark();
+    }
+  }
+}
+
+/**
+ * The route as the Contents and the body draw it: `route` with (2-B6-03) every row that fails the core-term rule lowered to `faint`,
+ * then (2-B6-02) the strongest tier limited to the best row and its near-ties. A group row (a heading with only subsections) wears its
+ * strongest child's displayed tier, as in the route; give `map` for that — without it a group row is judged by its own (children's)
+ * counts. Returns a new route; `route` is not touched and its objects are shared only where nothing changed.
  */
 export function gateRoute(route: RouteResult | undefined, map?: ReadingMap): RouteResult | undefined {
   if (!route) return route;
   let changed = false;
+  const mark = () => {
+    changed = true;
+  };
   const byQuestion = route.byQuestion.map((entry) => {
     if (entry.vague || entry.question === GIST_QUESTION) return entry;
     const terms = specificTerms(entry.question);
     const core = coreTermsOf(entry.question);
     const sections: Record<string, RouteSection> = { ...entry.sections };
-    const lower = (id: string) => {
-      sections[id] = { ...sections[id], tier: "faint" };
-      changed = true;
-    };
     for (const [id, section] of Object.entries(entry.sections)) {
-      if (LIT.has(section.tier) && !section.group && !holdsEnough(section.hits, core, terms)) lower(id);
+      if (LIT.has(section.tier) && !section.group && !holdsEnough(section.hits, core, terms)) {
+        sections[id] = { ...section, tier: "faint" };
+        mark();
+      }
     }
+    capStrong(entry, sections, mark);
     // A group row wears its strongest child's displayed tier.
     const rows = (map?.sections ?? []) as readonly RouteRow[];
     for (let k = rows.length - 1; k >= 0; k--) {
@@ -87,12 +116,15 @@ export function gateRoute(route: RouteResult | undefined, map?: ReadingMap): Rou
       const wears = children.reduce<RouteTier>((most, child) => (ORDER[sections[child.id]?.tier ?? "none"] > ORDER[most] ? sections[child.id].tier : most), "none");
       if (wears !== own.tier) {
         sections[rows[k].id] = { ...own, tier: wears };
-        changed = true;
+        mark();
       }
     }
     if (!map) {
       for (const [id, section] of Object.entries(entry.sections)) {
-        if (section.group && LIT.has(section.tier) && !holdsEnough(section.hits, core, terms)) lower(id);
+        if (section.group && LIT.has(section.tier) && !holdsEnough(section.hits, core, terms)) {
+          sections[id] = { ...sections[id], tier: "faint" };
+          mark();
+        }
       }
     }
     return { ...entry, sections };

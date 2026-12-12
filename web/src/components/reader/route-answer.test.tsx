@@ -112,3 +112,16 @@ describe("2-B6-01: the answer mark", () => {
     expect(clampQuote("short quote")).toBe("short quote");
   });
 });
+
+describe("2-B6-02: keyword hints say what they are", () => {
+  it("a lit Tier 0 row reads 'keyword match' with the full sentence as its tooltip; an answer row does not", () => {
+    const keyword = mapHtml(mergeQuestionRoute(tier0, undefined));
+    expect(keyword).toContain(`${ROUTE.tiers.strong} · <span title="${ROUTE.keywordFull}">${ROUTE.keyword}</span>`);
+    expect(ROUTE.keywordFull).toBe("keyword match, not a checked answer");
+    const answer = mapHtml(mergeQuestionRoute(tier0, questionRouteOverlay(answered(), reading.body)));
+    const from = answer.lastIndexOf("<li", answer.indexOf("2 Results"));
+    const resultsRow = answer.slice(from, answer.indexOf("</li>", from));
+    expect(resultsRow).toContain(ROUTE.answers);
+    expect(resultsRow).not.toContain(ROUTE.keywordFull);
+  });
+});

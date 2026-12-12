@@ -381,8 +381,9 @@ describe("the graded tint (P10-06)", () => {
     const fact = (heading: string) =>
       new RegExp(`>${heading}</a>[\\s\\S]*?<p class="annotation pl-5 text-text-faint[^"]*">([\\s\\S]*?)</p>`).exec(html)?.[1]?.replace(/<[^>]*>/g, "");
 
-    expect(fact("1 Introduction")).toBe("strongest · mentions lco ×2");
-    expect(fact("2 Methods")).toBe("relevant · mentions lco ×2");
+    // 2-B6-02: a lit Tier 0 row says it is a keyword match (the short form of `ROUTE.keywordFull`).
+    expect(fact("1 Introduction")).toBe("strongest · keyword match · mentions lco ×2");
+    expect(fact("2 Methods")).toBe("relevant · keyword match · mentions lco ×2");
     expect(fact("3 Results")).toBe("mentions lco ×2");
     expect(ROUTE.tiers.strong).toBe("strongest");
     expect(ROUTE.tiers.medium).toBe("relevant");

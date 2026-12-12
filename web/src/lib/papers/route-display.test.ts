@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildReading } from "./reading";
 import type { ExtractedDocument } from "./html-text";
 import type { FullTextResult } from "./full-text";
-import { routeByQuestions, specificTerms, type RouteResult } from "./reading-map";
+import { routeByQuestions, routeScoresOf, specificTerms, type RouteResult } from "./reading-map";
 import { coreTermsOf, gateRoute } from "./route-display";
 import type { Paper } from "@/types";
 
@@ -64,7 +64,9 @@ describe("gateRoute (2-B6-03)", () => {
     const gated = gateRoute(route, reading.map);
     expect(tierOf(gated, "1 Introduction")).toBe("faint");
     expect(tierOf(gated, "4 Conclusion")).toBe("faint");
-    expect(tierOf(gated, "3 Results")).toBe(tierOf(route, "3 Results"));
+    // 2-B6-02: the only row that may show a tier is the best of them, so it is the strongest (it was only relevant before).
+    expect(tierOf(route, "3 Results")).toBe("medium");
+    expect(tierOf(gated, "3 Results")).toBe("strong");
     // the counts stay honest: hits are untouched
     expect(gated!.byQuestion[0].sections[idOf("1 Introduction")].hits).toEqual(route.byQuestion[0].sections[idOf("1 Introduction")].hits);
   });
@@ -109,5 +111,81 @@ describe("the page's wiring of the gate (2-B6-03)", () => {
     expect(page).toContain("termScopeKey(routeTermScope(mergedRoute))");
     expect(page).not.toContain("routeTermScope(drawnRoute)");
     expect(page).toContain("withPartitionMarks(drawnRoute,");
+  });
+});
+
+describe("the strongest tier is the best row and its near-ties (2-B6-02)", () => {
+  const body = (text: string) => text;
+  const tiedDoc: ExtractedDocument = {
+    source: "pdf",
+    pageCount: 5,
+    figureCaptions: [],
+    sections: [
+      { id: "s0", heading: "Abstract", canonical: "abstract", text: "Not in the body." },
+      { id: "s1", heading: "1 Alpha", canonical: "introduction", page: 1, text: body("The NiO film covers the CoO plate in every cell and the NiO film is thick.") },
+      { id: "s2", heading: "2 Beta", canonical: "methods", page: 2, text: body("The NiO film covers the CoO plate in every cell and the NiO film is thin.") },
+      { id: "s3", heading: "3 Gamma", canonical: "results", page: 3, text: body("The NiO film covers the CoO plate in every cell and the NiO film is flat.") },
+      { id: "s4", heading: "4 Delta", canonical: "discussion", page: 4, text: body("The NiO film is mentioned once, and the weather is cold and wet today for the whole long walk home from work.") },
+      { id: "s5", heading: "5 Epsilon", canonical: "conclusion", page: 5, text: "A final remark about nothing in particular." },
+    ],
+  };
+  const tied = buildReading(paper, { ...fullText, doc: tiedDoc }, new Date("2026-10-05T00:00:00.000Z"));
+  const q = "How do NiO and CoO cover the plate";
+  const route = routeByQuestions(tied.map!, tied.body, [q]);
+  const tier = (r: RouteResult | undefined, heading: string) => r!.byQuestion[0].sections[tied.body.find((b) => b.heading.includes(heading))!.id].tier;
+
+  it("keeps every row within 0.9 of the best strongest (three at most) and the rest relevant", () => {
+    const gated = gateRoute(route, tied.map);
+    expect(["1 Alpha", "2 Beta", "3 Gamma"].map((h) => tier(gated, h))).toEqual(["strong", "strong", "strong"]);
+    expect(tier(gated, "4 Delta")).not.toBe("strong");
+  });
+
+  it("limits a wide field to the best row: a row below 0.9 of it is relevant, not strongest", () => {
+    const wide = routeByQuestions(tied.map!, tied.body, ["NiO CoO plate cell"]);
+    const gated = gateRoute(wide, tied.map)!;
+    const strong = Object.values(gated.byQuestion[0].sections).filter((section) => section.tier === "strong");
+    expect(strong.length).toBeGreaterThanOrEqual(1);
+    expect(strong.length).toBeLessThanOrEqual(3);
+    const scores = routeScoresOf(wide.byQuestion[0])!;
+    const best = Math.max(...Object.values(scores));
+    for (const [id, section] of Object.entries(gated.byQuestion[0].sections)) {
+      if (section.tier === "strong") expect(scores[id]).toBeGreaterThanOrEqual(best * 0.9 - 1e-9);
+    }
+  });
+
+  it("the route keeps its own scores and tiers (the model's input is built from them)", () => {
+    const tiers = Object.values(route.byQuestion[0].sections).map((section) => section.tier);
+    gateRoute(route, tied.map);
+    expect(Object.values(route.byQuestion[0].sections).map((section) => section.tier)).toEqual(tiers);
+    expect(routeScoresOf(route.byQuestion[0])).toBeDefined();
+  });
+});
+
+describe("a row clearly below the best is relevant, not strongest (2-B6-02)", () => {
+  const ratioDoc: ExtractedDocument = {
+    source: "pdf",
+    pageCount: 4,
+    figureCaptions: [],
+    sections: [
+      { id: "s0", heading: "Abstract", canonical: "abstract", text: "Not in the body." },
+      { id: "s1", heading: "1 Alpha", canonical: "introduction", page: 1, text: "The NiO film covers the CoO plate. NiO and CoO and the plate: the NiO film, the CoO plate, the NiO plate." },
+      { id: "s2", heading: "2 Beta", canonical: "methods", page: 2, text: "The NiO film covers the CoO plate. NiO and the plate, and the weather was cold and wet for the whole long walk home." },
+      { id: "s3", heading: "3 Gamma", canonical: "results", page: 3, text: "Something else is said here at some length about the cells and the walk home from work." },
+      { id: "s4", heading: "4 Delta", canonical: "conclusion", page: 4, text: "Nothing in particular is concluded about anything at all in this section." },
+    ],
+  };
+  const reading2 = buildReading(paper, { ...fullText, doc: ratioDoc }, new Date("2026-10-05T00:00:00.000Z"));
+  const route2 = routeByQuestions(reading2.map!, reading2.body, ["How do NiO and CoO cover the plate"]);
+  const at = (heading: string) => reading2.body.find((b) => b.heading.includes(heading))!.id;
+
+  it("the second row scores between 0.6 and 0.9 of the first: strongest in the route, relevant as shown", () => {
+    const scores = routeScoresOf(route2.byQuestion[0])!;
+    const ratio = scores[at("2 Beta")] / scores[at("1 Alpha")];
+    expect(ratio).toBeGreaterThan(0.6);
+    expect(ratio).toBeLessThan(0.9);
+    const gated = gateRoute(route2, reading2.map)!;
+    expect(gated.byQuestion[0].sections[at("1 Alpha")].tier).toBe("strong");
+    expect(route2.byQuestion[0].sections[at("2 Beta")].tier).toBe("strong");
+    expect(gated.byQuestion[0].sections[at("2 Beta")].tier).toBe("medium");
   });
 });
