@@ -140,7 +140,7 @@ describe("font repair — unmapped fonts (M2)", () => {
     );
     const page = await doc.getPage(1);
     const OPS = (await getResolvedPDFJS()).OPS;
-    const ops = await readPageOps(page as never, { setFont: OPS.setFont });
+    const ops = await readPageOps(page as never, OPS);
     expect(ops).not.toBeNull();
     const drawn = [...ops!.glyphs.values()].flat();
     const fi = drawn.find((g) => g.code === 174);

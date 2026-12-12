@@ -34,7 +34,42 @@ export type PageGlyphs = Map<string, DrawnGlyph[]>;
 /** The page-level facts that come out of the same operator list (item 6 reads them too). */
 export interface PageOps {
   glyphs: PageGlyphs;
+  /** Text is drawn with text render mode 3 (invisible) on this page: the mark of an OCR text layer. */
+  invisibleText: boolean;
+  /** One picture covers (at least 80 percent of) the page: the scan the invisible text sits over. */
+  fullPageImage: boolean;
 }
+
+/** The pdf.js operator numbers this module reads (`OPS` of the resolved pdf.js has them all). */
+export interface OpNumbers {
+  setFont: number;
+  save?: number;
+  restore?: number;
+  transform?: number;
+  setTextRenderingMode?: number;
+  paintImageXObject?: number;
+  paintInlineImageXObject?: number;
+  paintImageXObjectRepeat?: number;
+  paintFormXObjectBegin?: number;
+  paintFormXObjectEnd?: number;
+}
+
+/** A picture counts as the page's scan when its drawn area is at least this share of the page. */
+const FULL_PAGE_SHARE = 0.8;
+
+type Matrix = [number, number, number, number, number, number];
+/** `m` applied after `ctm` (PDF: the new CTM is m x CTM). */
+function multiply(m: Matrix, ctm: Matrix): Matrix {
+  return [
+    m[0] * ctm[0] + m[1] * ctm[2],
+    m[0] * ctm[1] + m[1] * ctm[3],
+    m[2] * ctm[0] + m[3] * ctm[2],
+    m[2] * ctm[1] + m[3] * ctm[3],
+    m[4] * ctm[0] + m[5] * ctm[2] + ctm[4],
+    m[4] * ctm[1] + m[5] * ctm[3] + ctm[5],
+  ];
+}
+const isMatrix = (v: unknown): v is Matrix => Array.isArray(v) && v.length >= 6 && v.slice(0, 6).every((n) => typeof n === "number");
 
 // ---- L0: the font program's glyph names ------------------------------------------------------------------
 
@@ -214,6 +249,7 @@ function asGlyph(value: unknown): DrawnGlyph | null {
 }
 
 interface PdfjsPage {
+  view?: number[];
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[] }>;
   commonObjs: { get(id: string): unknown };
 }
@@ -223,7 +259,7 @@ interface PdfjsPage {
  * decoded each string of text into glyph objects with the code, the width and the Unicode it reports; reading
  * them costs the one `getOperatorList` call (6-70 ms a page).
  */
-export async function readPageOps(page: PdfjsPage, ops: { setFont: number }): Promise<PageOps | null> {
+export async function readPageOps(page: PdfjsPage, ops: OpNumbers): Promise<PageOps | null> {
   let list: { fnArray: number[]; argsArray: unknown[] };
   try {
     list = await page.getOperatorList();
@@ -232,9 +268,31 @@ export async function readPageOps(page: PdfjsPage, ops: { setFont: number }): Pr
   }
   const glyphs: PageGlyphs = new Map();
   let font = "";
+  const view = page.view ?? [0, 0, 0, 0];
+  const pageArea = Math.abs((view[2] ?? 0) - (view[0] ?? 0)) * Math.abs((view[3] ?? 0) - (view[1] ?? 0));
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  const saved: Matrix[] = [];
+  let invisibleText = false;
+  let fullPageImage = false;
   for (let i = 0; i < list.fnArray.length; i++) {
     const args = list.argsArray[i];
-    if (list.fnArray[i] === ops.setFont) {
+    const fn = list.fnArray[i];
+    if (fn === ops.save) saved.push(ctm);
+    else if (fn === ops.restore) ctm = saved.pop() ?? ctm;
+    else if (fn === ops.transform && isMatrix(args)) ctm = multiply(args, ctm);
+    else if (fn === ops.paintFormXObjectBegin && Array.isArray(args)) {
+      saved.push(ctm);
+      if (isMatrix(args[0])) ctm = multiply(args[0], ctm);
+    } else if (fn === ops.paintFormXObjectEnd) ctm = saved.pop() ?? ctm;
+    else if (fn === ops.setTextRenderingMode && Array.isArray(args) && args[0] === 3) invisibleText = true;
+    else if (
+      (fn === ops.paintImageXObject || fn === ops.paintInlineImageXObject || fn === ops.paintImageXObjectRepeat) &&
+      pageArea > 0 &&
+      Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]) >= FULL_PAGE_SHARE * pageArea
+    ) {
+      fullPageImage = true;
+    }
+    if (fn === ops.setFont) {
       font = Array.isArray(args) ? String(args[0]) : "";
       continue;
     }
@@ -247,7 +305,7 @@ export async function readPageOps(page: PdfjsPage, ops: { setFont: number }): Pr
       else glyphs.set(font, [glyph]);
     }
   }
-  return { glyphs };
+  return { glyphs, invisibleText, fullPageImage };
 }
 
 // ---- the font table (L1) ---------------------------------------------------------------------------------

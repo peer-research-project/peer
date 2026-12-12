@@ -45,6 +45,12 @@ const MAX_PDF_PAGES = 100;
 const FETCH_VERSION = "2026-05-01-pdf-text";
 /** M2: the most time the pages' operator lists may take altogether (6-70 ms a page; a 100-page paper stays well under). */
 const OPS_BUDGET_MS = 10_000;
+/** The first pages whose operator list is always read, so a scan is recognised even when its fonts repeat. */
+const OCR_SAMPLE_PAGES = 3;
+/** A PDF is an OCR layer over scans when this share of the pages read are (a lower one when its metadata names a capture program). */
+const OCR_PAGE_SHARE = 0.8;
+const OCR_PAGE_SHARE_WITH_METADATA = 0.5;
+const OCR_PROGRAMS = /capture|ocr|abbyy|import plug-in|readiris|omnipage/i;
 
 export interface PdfTextResult {
   ok: boolean;
@@ -193,7 +199,9 @@ async function infoTitleOf(doc: { getMetadata(): Promise<{ info: unknown }> }): 
 }
 
 /** `readPages`, plus the Info /Title (R-T1) — one open of the PDF for both. */
-async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle?: string; repair: FontRepair }> {
+async function readPdf(
+  bytes: Buffer,
+): Promise<{ pages: PdfPageText[]; infoTitle?: string; repair: FontRepair; ocrLayer: boolean }> {
   // `unpdf` ships pdf.js built for a server runtime: no worker, no canvas,
   // no native code — the only build that runs unchanged in a function.
   const { getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
@@ -205,6 +213,10 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
   const rawItems: PdfPageText["items"][] = [];
   const count = Math.min(doc.numPages, MAX_PDF_PAGES);
   let opsMs = 0;
+  // 1-B1-05: how many pages show the mark of an OCR layer (a picture of the whole page and invisible text), out of the
+  // pages whose operator list was read and that have text.
+  let pagesRead = 0;
+  let ocrPages = 0;
   for (let n = 1; n <= count; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
@@ -232,17 +244,33 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
     // The glyph codes behind this page's text (M2). Bounded: past the budget a page is read as pdf.js gave it,
     // and a font already known to be unmapped is marked instead of repaired there.
     let glyphs = null;
-    if (opsMs < OPS_BUDGET_MS && repair.needsOps(items.map((item) => item.fontName))) {
+    if (opsMs < OPS_BUDGET_MS && (n <= OCR_SAMPLE_PAGES || repair.needsOps(items.map((item) => item.fontName)))) {
       const started = performance.now();
-      glyphs = (await readPageOps(page, { setFont: OPS.setFont }))?.glyphs ?? null;
+      const read = await readPageOps(page, OPS);
       opsMs += performance.now() - started;
+      glyphs = read?.glyphs ?? null;
+      if (read && items.some((item) => item.str.trim() !== "")) {
+        pagesRead++;
+        if (read.invisibleText && read.fullPageImage) ocrPages++;
+      }
     }
     repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName));
   }
   const pages: PdfPageText[] = repair.repair(rawItems).map((items, i) => ({ page: i + 1, items: composeAccents(items) }));
   const embedded = pages.length > 0 ? await embeddedTitlesOf(doc) : [];
   if (embedded.length > 0) pages[0].embeddedTitles = embedded;
-  return { pages, infoTitle: await infoTitleOf(doc), repair };
+  const share = (await producedByOcrProgram(doc)) ? OCR_PAGE_SHARE_WITH_METADATA : OCR_PAGE_SHARE;
+  return { pages, infoTitle: await infoTitleOf(doc), repair, ocrLayer: pagesRead > 0 && ocrPages >= share * pagesRead };
+}
+
+/** Whether the Info dictionary's Creator or Producer names a scan-capture or OCR program: weak support only. */
+async function producedByOcrProgram(doc: { getMetadata(): Promise<{ info: unknown }> }): Promise<boolean> {
+  try {
+    const info = (await doc.getMetadata()).info as { Creator?: unknown; Producer?: unknown } | null;
+    return [info?.Creator, info?.Producer].some((v) => typeof v === "string" && OCR_PROGRAMS.test(v));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -270,7 +298,7 @@ function withPageLigatures(pages: PdfPageText[]): PdfPageText[] {
   }));
 }
 
-function normalize(extractor: PdfOutline, repair?: FontRepair): ExtractedDocument {
+function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false): ExtractedDocument {
   // Numbered subsections took their parent's bucket in the outline's `flush()` (one inheritor told every
   // heading, text or not, P7-18) — the sections arrive with it, and no second pass runs here (P10-33,
   // BACKLOG-36). P0-01: each section keeps the page its heading sits on (the outline always knew it; this
@@ -321,7 +349,7 @@ function normalize(extractor: PdfOutline, repair?: FontRepair): ExtractedDocumen
   // word until the outline has joined the line. It is the one place every section's heading and text, every
   // caption and the title have passed through, and both callers (a link, an upload) arrive here. A paper whose
   // page-level pass restored every code comes back as the same object.
-  return withoutUnlearnedGlyphs(restoreLigatures(doc), repair);
+  return withoutUnlearnedGlyphs(restoreLigatures(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc), repair);
 }
 
 /**
@@ -451,7 +479,7 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
       // "no full text" as if the paper had none.
       return { ok: false, reason: outline.reason ?? "no-sections" };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline, read.repair), download.bytes) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, read.repair, read.ocrLayer), download.bytes) };
   } catch (err) {
     console.warn("[papers/pdf-text] read failed:", err instanceof Error ? err.name : typeof err);
     return { ok: false, reason: String(err) };
@@ -475,7 +503,7 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
 export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextResult> {
   try {
     // P12-83 (§1h.463): the capitals a font's own map reads as lowercase, repaired first (`case-repair.ts`).
-    const { pages: rawPages, infoTitle, repair } = await readPdf(bytes);
+    const { pages: rawPages, infoTitle, repair, ocrLayer } = await readPdf(bytes);
     const pages = withPageLigatures(withPageCase(rawPages));
     // Page 1's lines as printed, joined with spaces, before any of them is set
     // aside as the cover. Read in the columns the outline reads them in (P7-10:
@@ -497,7 +525,7 @@ export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextRes
     if (!outline.sections || outline.sections.length === 0) {
       return { ok: false, reason: outline.reason ?? "no-sections", page1Text: page1Text || undefined };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline, repair), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, repair, ocrLayer), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
   } catch (err) {
     // The file is not a PDF pdf.js can open. Not a scan: say it failed. The
     // error names the problem, never the text.
