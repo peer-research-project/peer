@@ -114,6 +114,7 @@ import { NotesButton } from "@/components/notes/notes-button";
 import { PAPER_BODY_ID } from "@/components/reader/paper-body";
 import { QuestionField, focusFirstEmptyQuestion } from "@/components/reader/question-field";
 import { ReadingMapView, readingRoute } from "@/components/reader/reading-map";
+import { gateRoute } from "@/lib/papers/route-display";
 import { closingPartition, partitionedMap, withPartitionMarks } from "@/lib/papers/reading-partition";
 import { applyStructureReview, structureDraftOf } from "@/lib/papers/structure-review";
 import { useDebouncedQuestions } from "@/components/reader/use-debounced-questions";
@@ -757,6 +758,14 @@ function Reader({
     [tier0Route, report?.forYourQuestions, reading?.body],
   );
 
+  // 2-B6-03: what the Contents and the body SHOW of that route. `gateRoute` lowers a row that holds no core term of the question
+  // (an ordinary word alone) from strongest/relevant to "less relevant"; it is display only — the model's sections and the defined
+  // terms' scope below read `tier0Route`/`mergedRoute`, untouched.
+  const drawnRoute = useMemo(
+    () => mergeQuestionRoute(gateRoute(tier0Route, reading?.map), questionRouteOverlay(report?.forYourQuestions, reading?.body)),
+    [tier0Route, reading?.map, report?.forYourQuestions, reading?.body],
+  );
+
   // P3-01 (§1h.1; §3d 13): the paper's own defined terms — the sentences the paper defines
   // its own words in, read from the sections the route marks read or background
   // (the whole body when there is no such route), then the model's,
@@ -844,8 +853,8 @@ function Reader({
     [reading, overlayPartition],
   );
   const route = useMemo(
-    () => withPartitionMarks(mergedRoute, reading?.map, reading?.body, overlayPartition),
-    [mergedRoute, reading?.map, reading?.body, overlayPartition],
+    () => withPartitionMarks(drawnRoute, reading?.map, reading?.body, overlayPartition),
+    [drawnRoute, reading?.map, reading?.body, overlayPartition],
   );
   // P12-53 (§1h.428; B P12-42): the structure the rules drew is checked by the model, once per paper, whenever the
   // reader has a model (`providerConfigured` — not the deep-report switch). The rules' draft is made here, in the

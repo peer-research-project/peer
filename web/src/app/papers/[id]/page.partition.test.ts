@@ -47,7 +47,7 @@ function partitionProblems(raw: string): string[] {
   // 2-B6-01: the overlay also reads the body (to find each verified quote's paragraph), so the body is among the memo's inputs.
   if (merged < 0 || !/const mergedRoute = useMemo\( ?\(\) => mergeQuestionRoute\(tier0Route, questionRouteOverlay\(report\?\.forYourQuestions, reading\?\.body\)\), \[tier0Route, report\?\.forYourQuestions, reading\?\.body\],? ?\);/.test(text))
     problems.push("the merged route (Tier 0 and the model's overlay) is no longer its own memo");
-  if (route < 0 || !/const route = useMemo\( ?\(\) => withPartitionMarks\(mergedRoute, reading\?\.map, reading\?\.body, overlayPartition\), \[mergedRoute, reading\?\.map, reading\?\.body, overlayPartition\],? ?\);/.test(text))
+  if (route < 0 || !/const route = useMemo\( ?\(\) => withPartitionMarks\(drawnRoute, reading\?\.map, reading\?\.body, overlayPartition\), \[drawnRoute, reading\?\.map, reading\?\.body, overlayPartition\],? ?\);/.test(text))
     problems.push("the route is not the merged route with the group marks folded in, memoised on the merged route, the map, the body and the partition");
   if (route >= 0 && hook >= 0 && route < hook) problems.push("the fold is made before the partition is known");
   if (!text.includes("termScopeKey(routeTermScope(mergedRoute))")) problems.push("the terms scope no longer reads the merged route");
@@ -82,7 +82,7 @@ describe("the page's partition wiring (P10-07b)", () => {
   });
 
   it("would notice the group marks not folded into the route", () => {
-    expect(partitionProblems(source.replace("withPartitionMarks(mergedRoute, reading?.map, reading?.body, overlayPartition)", "mergedRoute"))).toContain(
+    expect(partitionProblems(source.replace("withPartitionMarks(drawnRoute, reading?.map, reading?.body, overlayPartition)", "drawnRoute"))).toContain(
       "the route is not the merged route with the group marks folded in, memoised on the merged route, the map, the body and the partition",
     );
   });
@@ -115,7 +115,7 @@ describe("the page's partition wiring (P10-07b)", () => {
 
   it("would notice the map or the fold reading the model's partition alone again (P12-63)", () => {
     expect(partitionProblems(source.replace("partitionedMap(reading.map, reading.body, overlayPartition)", "partitionedMap(reading.map, reading.body, paragraphPartition)"))).not.toEqual([]);
-    expect(partitionProblems(source.replace("withPartitionMarks(mergedRoute, reading?.map, reading?.body, overlayPartition)", "withPartitionMarks(mergedRoute, reading?.map, reading?.body, paragraphPartition)"))).not.toEqual([]);
+    expect(partitionProblems(source.replace("withPartitionMarks(drawnRoute, reading?.map, reading?.body, overlayPartition)", "withPartitionMarks(drawnRoute, reading?.map, reading?.body, paragraphPartition)"))).not.toEqual([]);
   });
 
   it("would notice the closing split made above the hook that answers with the model's partition (P12-63)", () => {
