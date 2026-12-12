@@ -45,7 +45,11 @@ import { ABBREVIATION_GROUPS, canonicalize, isGenericTerm } from "@/lib/scoring/
 // PDF is read and the sidecar is rewritten under 15); nothing is deleted. Concepts already stored on an upload
 // or a seed are not recomputed by it.
 // 16: reread with the combined column, figure-text and footer extraction improvements.
-export const UPLOAD_CONCEPT_EXTRACTION_VERSION = 16;
+// 17 (PDF garbled text, round 3): sheared text kept, fonts with no Unicode map repaired or marked with U+FFFD, accents
+// composed, control characters removed, the OCR-layer flag (`textQuality`), scan headings, running heads and cover
+// furniture, the unlabelled abstract, side-by-side captions, and equation numbers with their page and box. Text cached
+// under 16 holds the wrong characters and headings, so every stored upload is read again once (nothing is deleted).
+export const UPLOAD_CONCEPT_EXTRACTION_VERSION = 17;
 
 // A conservative, local phrase extractor. No document text is sent to a model
 // for preference learning. References, author blocks and boilerplate are out.

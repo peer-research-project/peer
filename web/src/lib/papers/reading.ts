@@ -172,7 +172,10 @@ export interface PaperReading {
    * map. Read again once.
    */
   // P12-28: discard derived figure URLs and dimensions made by the old caption pairing.
-  version: 20;
+  // 20 → 21 (PDF garbled text, round 3): equations gain `page`/`box`/`imageUrl`/`ocrText`, the reading gains
+  // `originalPages` and `textQuality`, and a PDF's text and headings are read anew; a reading cached under 20 has none
+  // of them and the old wrong characters. Read again once.
+  version: 21;
   sourceFingerprint?: string;
   paperId: string;
   builtAt: string;
@@ -920,7 +923,7 @@ export function buildReading(
   omitted.push({ block: "nextStep", reason: "needs_key" });
 
   return {
-    version: 20,
+    version: 21,
     sourceFingerprint: fingerprintReadingSource(paper),
     paperId: paper.id,
     builtAt: now.toISOString(),
