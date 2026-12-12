@@ -234,6 +234,11 @@ export interface ReadingEquation {
   latex?: string;
   text?: string;
   number?: string;
+  /** C2: for a PDF equation, the page it was printed on and its box there (PDF user space, points, origin bottom
+   *  left). The reader draws the picture `/api/papers/<id>/equation-image?page=<page>&box=<box>` from them, and
+   *  never offers the PDF's text as the equation. Both or neither. */
+  page?: number;
+  box?: [x0: number, y0: number, x1: number, y1: number];
   after: number;
 }
 

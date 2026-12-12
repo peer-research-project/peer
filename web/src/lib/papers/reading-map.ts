@@ -27,6 +27,16 @@ import { isBoilerplate, scoreSentence, splitSentences } from "./skim";
 
 // ── The body's sections and paragraphs (§1f.1; moved from reading.ts in P1-04) ──
 
+/** C2: an equation's page and box when both are well formed (a whole page number, four finite numbers with the
+ *  box having area); otherwise neither, so the reader never builds a picture address from half a place. */
+function equationPlace(eq: ExtractedEquation): { page: number; box: [number, number, number, number] } | null {
+  const { page, box } = eq;
+  if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return null;
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+  if (!(box[2] > box[0] && box[3] > box[1])) return null;
+  return { page, box: [box[0], box[1], box[2], box[3]] };
+}
+
 /**
  * One section's text, split into the paragraphs the page renders.
  *
@@ -61,11 +71,14 @@ export function sectionParagraphs(
     const k = parseBlockMarker(para);
     if (k !== null) {
       const eq = lifted[k];
-      if (eq && (eq.latex || eq.text)) {
+      const place = eq ? equationPlace(eq) : null;
+      // An equation with a place on its page is kept even with no text: the picture is its view.
+      if (eq && (eq.latex || eq.text || place)) {
         equations.push({
           ...(eq.latex ? { latex: eq.latex } : {}),
           ...(eq.text ? { text: eq.text } : {}),
           ...(eq.number ? { number: eq.number } : {}),
+          ...(place ?? {}),
           after: paragraphs.length - 1,
         });
       }

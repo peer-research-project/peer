@@ -96,6 +96,10 @@ export interface ExtractedEquation {
   text?: string;
   /** "(3)", as the paper numbered it. */
   number?: string;
+  /** C2 (PDF garbled text): the 1-based page a PDF printed it on, and its box in PDF user space — points, origin at
+   *  the page's bottom left — so the reader can show a picture cut from the page. G2 owns these two fields. */
+  page?: number;
+  box?: [x0: number, y0: number, x1: number, y1: number];
 }
 
 export interface ExtractedCodeBlock {
