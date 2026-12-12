@@ -1305,7 +1305,9 @@ const headKey = (text: string): string => text.replace(/\d+/g, "#").replace(/\s+
 const footKey = (text: string): string => {
   const words = headKey(text);
   const core = words.replace(/^[^\p{L}]+/u, "").replace(/[^\p{L}]+$/u, "");
-  return core.length > 0 ? core : words;
+  // 1-B2-05 (G2): an OCR layer spaces a head's letters differently on every page ("E L E C T R O ...", "ELECTRO ..."),
+  // so whitespace carries no information in the key. Words are compared without it.
+  return (core.length > 0 ? core : words).replace(/\s+/g, "");
 };
 
 /** A head stands within this many points of a height it was seen at (P12-49, O4): the pages of a paper do not
@@ -1344,14 +1346,10 @@ class RunningHeads extends Set<string> {
   }
 }
 
-/** Whether `part` stands in `whole` as whole words. */
+/** Whether `part` stands in `whole`. The keys carry no spaces since 1-B2-05, so there are no word boundaries to
+ *  respect; `covers` asks only for parts of `HEAD_PART_MIN` characters or more, at the height of a head. */
 function wholeWords(whole: string, part: string): boolean {
-  for (let at = whole.indexOf(part); at >= 0; at = whole.indexOf(part, at + 1)) {
-    const before = whole[at - 1];
-    const after = whole[at + part.length];
-    if ((before === undefined || before === " ") && (after === undefined || after === " ")) return true;
-  }
-  return false;
+  return whole.includes(part);
 }
 
 /** Lines that repeat across pages in the page's top or bottom band, on at least three pages (and 40% of the pages

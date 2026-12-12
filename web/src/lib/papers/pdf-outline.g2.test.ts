@@ -68,3 +68,21 @@ describe("1-B2-02 a candidate that opens with a lowercase letter is never a head
     expect(headingsOf(withLine("Nucleation kinetics", { height: 14 }))).toContain("Nucleation kinetics");
   });
 });
+
+describe("1-B2-05 a running head the OCR spaced differently on every page is one head", () => {
+  const heads = [
+    "E L E C T R O C R Y S T A L L I Z A T I O N - T H E O R Y 56",
+    "ELECTROCRYSTALLIZATION - THEORY 5 71",
+    "ELECTROCRYSTALLIZATION- THEORY 57 7",
+    "E LECTRO CRYSTALLIZATION - THEORY 58",
+  ];
+  const pages = heads.map((head, n) =>
+    pageOf(n + 1, [[head, { height: 12 }], ...[...PROSE, ...PROSE].map((t): Row => [t])], 780),
+  );
+
+  it("does not leave the head as a heading or in the text", () => {
+    const outline = buildOutline(pages);
+    const joined = (outline.sections ?? []).map((s) => `${s.heading ?? ""} ${s.text ?? ""}`).join(" ");
+    expect(joined).not.toMatch(/CRYSTALLIZATION|E L E C T R O/);
+  });
+});
