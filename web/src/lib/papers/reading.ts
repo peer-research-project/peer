@@ -199,6 +199,12 @@ export interface PaperReading {
    */
   body: ReadingSection[];
   /**
+   * E1 (PDF garbled text): present when the reading was built from a PDF whose pages Peer can draw — the id the
+   * `page-image` route is asked with (the upload's, for an attached or uploaded PDF) and the pages it has. The
+   * reader's "Original pages" control is drawn from it and from nothing else.
+   */
+  originalPages?: { paperId: string; pageCount: number };
+  /**
    * P1-04 (§1f.12): the paper's shape before reading — sections, roles,
    * minutes, each paragraph's opening — index-aligned with `body`. Absent
    * without a body.
@@ -664,6 +670,9 @@ export function pdfFigureUrl(paperId: string, page: number, fig: number | string
   return `/api/papers/${encodeURIComponent(paperId)}/figure-image?page=${page}&fig=${fig}&v=${FIGURE_EXTRACTION_REVISION}`;
 }
 
+/** The most pages the `page-image` route answers (its own ceiling). */
+const MAX_ORIGINAL_PAGES = 300;
+
 /** The route that draws one equation of a PDF: the `box` (PDF user space) on `page`. Same origin and access
  *  rules as `pdfFigureUrl`; the revision keeps a changed picture from being served from a browser's cache. */
 export function pdfEquationUrl(paperId: string, page: number, box: readonly number[]): string {
@@ -917,6 +926,9 @@ export function buildReading(
     method,
     caveats,
     body,
+    ...(pdfIdentity && doc?.pageCount && doc.pageCount > 0
+      ? { originalPages: { paperId: pdfIdentity.paperId, pageCount: Math.min(doc.pageCount, MAX_ORIGINAL_PAGES) } }
+      : {}),
     ...(map ? { map } : {}),
     omitted,
     source: pickSource(paper, fullText),

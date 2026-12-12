@@ -105,6 +105,7 @@ import {
 import { THUMB_BAR_PX, THUMB_BAR_QUERY } from "@/components/shell/thumb-bar";
 import { PAGE_CLASS, SPREAD_GRID } from "@/components/reader/spread";
 import { BookReader } from "@/components/reader/book-reader";
+import { OriginalPages } from "@/components/reader/original-pages";
 import { sentencesWhileWaiting, useReading } from "@/components/reader/use-reading";
 import { useParagraphGuide } from "@/components/reader/use-paragraph-guide";
 import { useStructureReview } from "@/components/reader/use-structure-review";
@@ -1563,7 +1564,7 @@ function Reader({
         progress={<DecisionBlock part="progress" stage={model.stage} />}
         // P7-14 (R10): the strip under the decision block, only on a paper Peer has read in full.
         tabs={hasBody ? <ReaderTabs tab={tab} onSelect={selectTab} /> : undefined}
-        bookHint={!hasBody && fromServer ? <p className="reader-book-hint">Book view needs full text</p> : undefined}
+        bookHint={<>{!hasBody && fromServer ? <p className="reader-book-hint">Book view needs full text</p> : undefined}<OriginalPages reading={reading} /></>}
         tab={hasBody ? tab : undefined}
         // P10-04 (review 3.1): the map (P1-04, §1f.12: from the reading the server built, absent without a body)
         // stands directly under the strip and floats with it, under both tabs; it is the paper's one contents

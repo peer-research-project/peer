@@ -70,4 +70,9 @@ describe("buildReading — the equations of a PDF", () => {
   it("offers no picture route for a source that is not a PDF", () => {
     expect(readingOf("ar5iv").body[0].equations![0].imageUrl).toBeUndefined();
   });
+
+  it("E1: says which PDF's pages the reader can draw, and how many; nothing for a source that is not a PDF", () => {
+    expect(readingOf("pdf").originalPages).toEqual({ paperId: "upload:0123456789abcdef", pageCount: 6 });
+    expect(readingOf("ar5iv").originalPages).toBeUndefined();
+  });
 });
