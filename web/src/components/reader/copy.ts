@@ -243,6 +243,8 @@ export const ROUTE = {
     none: "not mentioned",
   },
   vague: "Ask something more specific and Peer can point you to the right sections.",
+  /** 2-B6-01: a row a verified answer of the model's report names — the quote under it is the paper's own, checked word for word. */
+  answers: "Answers your question",
   /** P2-04b: the map's fact line for a `background` mark with no Tier 0 hits
    *  (the report named the section as context for an answer; no count to give). */
   backgroundWhy: "background · context for an answer",

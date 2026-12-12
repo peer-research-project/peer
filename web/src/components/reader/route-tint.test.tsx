@@ -461,7 +461,10 @@ describe("the strongest rows stay three once a model's marks are merged (P10-06b
     const merged = mergeQuestionRoute(tier0({ a: "strong", b: "strong", c: "strong", d: "medium", e: "none", f: "faint" }), questionRouteOverlay(answered("d", "e")));
     const tiers = tiersOf(merged);
 
-    expect(strongIds(tiers)).toEqual(["a", "d", "e"]);
+    // 2-B6-01: while verified answers mark rows (d, e), the keyword-only strong rows (a, b, c) show "relevant"; the cap of three over
+    // answers is the "caps the overlay on its own" test below, and over read-next rows paper-body.test.tsx's.
+    expect(strongIds(tiers)).toEqual(["d", "e"]);
+    expect(tiers.a).toBe("medium");
     expect(tiers.b).toBe("medium");
     expect(tiers.c).toBe("medium");
     expect(tiers.f).toBe("faint");
@@ -479,7 +482,9 @@ describe("the strongest rows stay three once a model's marks are merged (P10-06b
     const merged = mergeQuestionRoute(tier0({ a: "strong", b: "strong", c: "medium" }), questionRouteOverlay(answered("a", "c")));
     const tiers = tiersOf(merged);
 
-    expect(strongIds(tiers)).toEqual(["a", "b", "c"]);
+    // 2-B6-01: a and c are verified answers; b is keyword-only, so it is "relevant" while an answer row exists.
+    expect(strongIds(tiers)).toEqual(["a", "c"]);
+    expect(tiers.b).toBe("medium");
     expect(merged!.byQuestion[0].sections.a.evidence).toBe("Model says a.");
   });
 
@@ -502,7 +507,10 @@ describe("the strongest rows stay three once a model's marks are merged (P10-06b
     ]);
     const tiers = tiersOf(mergeQuestionRoute(tier0({ a: "strong", b: "strong", c: "strong", e: "faint" }), overlay));
 
-    expect(strongIds(tiers)).toEqual(["a", "b", "c"]);
+    // 2-B6-01: a is a verified answer, so the keyword-only b and c are "relevant"; the background mark is not demoted.
+    expect(strongIds(tiers)).toEqual(["a"]);
+    expect(tiers.b).toBe("medium");
+    expect(tiers.c).toBe("medium");
     expect(tiers.e).toBe("background");
   });
 });

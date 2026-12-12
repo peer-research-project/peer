@@ -301,6 +301,15 @@ function SummaryLine({ text }: { text: string }) {
 /** P11-35: how many characters at the end of a term's last word travel with its count when a term must break inside itself ("…ethane ×14" breaks as "…etha" / "ne ×14"). */
 const COUNT_COMPANY = 3;
 
+/** 2-B6-01: the opening of a verified quote, at most this many characters, cut at a word. */
+const ANSWER_QUOTE_CHARS = 200;
+export function clampQuote(quote: string): string {
+  const text = quote.replace(/\s+/g, " ").trim();
+  if (text.length <= ANSWER_QUOTE_CHARS) return text;
+  const cut = text.slice(0, ANSWER_QUOTE_CHARS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), ANSWER_QUOTE_CHARS / 2)).trimEnd()}\u2026`;
+}
+
 /**
  * P11-35: the fact line's terms ("mentions growing ×6, LCO ×6, parameter ×4"), drawn so that a term's last word and its count never part at a line's end. The text is
  * `ROUTE.mentions`' own, joined the same way with plain spaces. Each stated term is cut before its last word: what stands before it (the first words of a multi-word
@@ -543,8 +552,13 @@ export function ReadingMapView({
             // P2-04b (§1g.15): a background mark Tier 0 found nothing in has no
             // counts to state, so it says what the mark is for, not the bare tier.
             // P11-35: the words are `ROUTE.mentions`' own, drawn by `MentionsLine` so that a term and its count never part.
+            // 2-B6-01: a row a verified answer names says so first ("Answers your question"); the counts, if any, come after it.
             const fact: ReactNode = group
               ? null
+              : mark?.answer
+              ? mark.hits.length > 0
+                ? <>{`${ROUTE.answers} · `}<MentionsLine hits={mark.hits} /></>
+                : ROUTE.answers
               : mark
               ? mark.hits.length > 0
                 ? // P10-06: "strongest · mentions …", "relevant · mentions …", and for the faintest just "mentions …".
@@ -598,6 +612,20 @@ export function ReadingMapView({
                 </div>
                 {/* Peer's words: the tier and the counts behind it. */}
                 {fact && <p className="annotation pl-5 text-text-faint wrap-anywhere">{fact}</p>}
+                {/* 2-B6-01: the verified quote, opening clamped, with no fold to open; it jumps to the paragraph that holds it. */}
+                {mark?.answer && (
+                  <p data-map-answer="" className="mt-1 pl-5 font-reading italic text-body-sm leading-[1.45] text-text-muted line-clamp-2">
+                    <a
+                      href={`#${mark.answer.paragraph !== undefined ? paragraphAnchor(at, mark.answer.paragraph) : rowAnchor}`}
+                      onClick={(event) =>
+                        followSectionLink(event, mark.answer?.paragraph !== undefined ? paragraphAnchor(at, mark.answer.paragraph) : rowAnchor, reveal)
+                      }
+                      className="hover:text-heading hover:underline"
+                    >
+                      <MathText text={clampQuote(mark.answer.quote)} />
+                    </a>
+                  </p>
+                )}
                 {/* The paper's words: the sentence that says most. */}
                 {expanded && mark?.evidence && (
                   <p className="mt-1 pl-5 font-reading italic text-body-sm leading-[1.45] text-text-muted">

@@ -753,8 +753,8 @@ function Reader({
   // the map and the body both take it as a `DrawRoute`
   // (the shared `RouteResult` contract is untouched), so no cast is needed.
   const mergedRoute = useMemo(
-    () => mergeQuestionRoute(tier0Route, questionRouteOverlay(report?.forYourQuestions)),
-    [tier0Route, report?.forYourQuestions],
+    () => mergeQuestionRoute(tier0Route, questionRouteOverlay(report?.forYourQuestions, reading?.body)),
+    [tier0Route, report?.forYourQuestions, reading?.body],
   );
 
   // P3-01 (§1h.1; §3d 13): the paper's own defined terms — the sentences the paper defines

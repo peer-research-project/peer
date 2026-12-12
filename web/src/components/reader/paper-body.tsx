@@ -30,6 +30,7 @@ import { Equation, MathText } from "./math";
 import { paperKeywords } from "./keyword-emphasis";
 import { Band } from "@/components/ui/band";
 import { openFigure, useFigureOpen } from "@/lib/reader/figure-viewer";
+import { normalizeForMatch } from "@/lib/papers/evidence";
 import { paragraphKey } from "@/store/plain-rewrites";
 import "./paper-body-reading.css";
 import { repairAnchors, resolveAnchors, useLostPassages } from "@/store/notes";
@@ -96,6 +97,9 @@ export interface SectionMark {
   hits: { term: string; count: number }[];
   /** The verbatim sentence of the highest-tier question that has one. */
   evidence?: string;
+  /** 2-B6-01: set only when a VERIFIED answer of the model's report names this section. `quote` is the verified sentence,
+   *  `paragraph` the index of the paragraph that holds it (absent when no single paragraph does). Keyword hints never set it. */
+  answer?: { quote: string; paragraph?: number };
   /** Paragraph index → the highest tier of a question that mentions it: the section's own for the paragraphs that
    *  say most in it, `faint` for the others (P10-06). */
   paragraphs: ReadonlyMap<number, Exclude<TintTier, "none">>;
@@ -104,11 +108,15 @@ export interface SectionMark {
 /** The page-only route shape. Tier 0 stays `RouteResult`; this local shape
  * adds the model's display-only `background` tier without widening that data
  * contract or sending model/question data into the shared reading cache. */
+/** 2-B6-01: a display section; `answer` marks a section a verified answer of the model's report names (its quote is `evidence`,
+ *  `paragraph` the paragraph that holds the quote). Only `questionRouteOverlay` sets it, and only from `answers`, never `readNext`. */
+export type DisplaySection = Omit<RouteSection, "tier"> & { tier: TintTier; answer?: { paragraph?: number } };
+
 export interface DisplayRoute {
   byQuestion: {
     question: string;
     vague: boolean;
-    sections: Record<string, Omit<RouteSection, "tier"> & { tier: TintTier }>;
+    sections: Record<string, DisplaySection>;
   }[];
   vague: boolean;
 }
@@ -118,14 +126,34 @@ export interface DisplayRoute {
  *  handle the `background` tier at runtime — in place of a cast on the page). */
 export type DrawRoute = RouteResult | DisplayRoute;
 
-function displaySection(tier: TintTier, evidence?: string): Omit<RouteSection, "tier"> & { tier: TintTier } {
+function displaySection(tier: TintTier, evidence?: string): DisplaySection {
   return { tier, hits: [], paragraphs: [], ...(evidence ? { evidence } : {}) };
+}
+
+/** The body the overlay reads to find a quote's paragraph: each section's id (`s<index>` when it has none) and paragraphs. */
+export type OverlayBody = ReadonlyArray<{ id?: string; paragraphs: readonly string[] }>;
+
+/**
+ * 2-B6-01: the index of the paragraph of `sectionId` that holds `quote` whole, by the same normalised match the verifier uses
+ * (`normalizeForMatch`, evidence.ts) — deterministic, no model. A quote the verifier took across a page break (held by no single
+ * paragraph) gives undefined: the row then jumps to the section, never to a guess.
+ */
+export function quoteParagraph(body: OverlayBody | undefined, sectionId: string, quote: string): number | undefined {
+  if (!body) return undefined;
+  const at = body.findIndex((section, k) => (section.id ?? `s${k}`) === sectionId);
+  if (at < 0) return undefined;
+  const wanted = normalizeForMatch(quote.replace(/^\u2026|\u2026$/g, ""));
+  if (wanted.length === 0) return undefined;
+  const index = body[at].paragraphs.findIndex((paragraph) => normalizeForMatch(paragraph).includes(wanted));
+  return index >= 0 ? index : undefined;
 }
 
 /** Verified report answers become read marks; background suggestions become
  * background marks. The report itself is never changed and unknown ids are
- * harmless here (the map-consuming component drops them defensively). */
-export function questionRouteOverlay(questions: readonly QuestionAnswers[] | undefined): DisplayRoute | undefined {
+ * harmless here (the map-consuming component drops them defensively).
+ * 2-B6-01: an answer's section also carries `answer` (and the paragraph of its quote when `body` is given); a `readNext`
+ * section never does, and an `unverified` question never marks anything. */
+export function questionRouteOverlay(questions: readonly QuestionAnswers[] | undefined, body?: OverlayBody): DisplayRoute | undefined {
   if (!questions || questions.length === 0) return undefined;
   return {
     byQuestion: questions.map((entry) => {
@@ -134,7 +162,31 @@ export function questionRouteOverlay(questions: readonly QuestionAnswers[] | und
         if (!id || TIER_RANK[tier] <= TIER_RANK[sections[id]?.tier ?? "none"]) return;
         sections[id] = displaySection(tier, evidence);
       };
-      for (const answer of entry.answers) place(answer.sectionId, "strong", answer.evidence);
+      // 2-B6-01: only a verdict that stands on a verified quote makes the answer mark (an `unverified` or `not_addressed` entry is a
+      // hint at most: the verifier drops every unchecked answer, and the sanitizer reads an unverified verdict as not addressed).
+      const verified = entry.verdict !== "unverified" && entry.verdict !== "not_addressed";
+      for (const answer of entry.answers) {
+        if (!answer.sectionId || !answer.evidence) continue;
+        const paragraph = verified ? quoteParagraph(body, answer.sectionId, answer.evidence) : undefined;
+        const held = sections[answer.sectionId];
+        if (held?.answer) {
+          // A second verified answer in the same section: its paragraph tints too (the first answer's quote stays the row's).
+          if (paragraph !== undefined && !held.paragraphs.includes(paragraph)) {
+            held.paragraphs = [...held.paragraphs, paragraph];
+            held.topParagraphs = [...(held.topParagraphs ?? []), paragraph];
+          }
+          continue;
+        }
+        place(answer.sectionId, "strong", answer.evidence);
+        const placed = sections[answer.sectionId];
+        if (verified && placed && !placed.answer && placed.evidence === answer.evidence) {
+          placed.answer = paragraph !== undefined ? { paragraph } : {};
+          if (paragraph !== undefined) {
+            placed.paragraphs = [paragraph];
+            placed.topParagraphs = [paragraph];
+          }
+        }
+      }
       for (const next of entry.readNext) place(next.sectionId, next.kind === "background" ? "background" : "strong");
       return { question: entry.question, vague: false, sections: withStrongCap(sections, []) };
     }),
@@ -181,6 +233,24 @@ function mergedSections(
     // Keep Tier 0's inspectable hits/paragraphs while the verified model
     // answer supplies its read tier and evidence (also on an equal read).
     merged[id] = { ...tier0, tier: tier2.tier, ...(tier2.evidence ? { evidence: tier2.evidence } : {}) };
+    if (tier2.answer) {
+      // 2-B6-01: the verified quote's paragraph is the one the body tints strongest (Tier 0's own top paragraphs fall to faint).
+      const own = tier2.paragraphs;
+      merged[id] = {
+        ...merged[id],
+        answer: tier2.answer,
+        ...(own.length > 0
+          ? { paragraphs: [...new Set([...tier0.paragraphs, ...own])].sort((x, y) => x - y), topParagraphs: tier2.topParagraphs ?? own }
+          : {}),
+      };
+    }
+  }
+  // 2-B6-01: while a verified answer marks a row, a keyword-only strong row is "relevant" — the quote is the proof, the words a hint.
+  // Only rows Tier 0 alone made strong are lowered (the model's own rows, e.g. a "read next", keep what the model gave them).
+  if (Object.values(overlay).some((section) => section.answer)) {
+    for (const id of Object.keys(merged)) {
+      if (!overlay[id] && merged[id].tier === "strong") merged[id] = { ...merged[id], tier: "medium" };
+    }
   }
   // P10-06b (rule 6): the model's strongest rows and Tier 0's together are three at most, the model's first.
   return withStrongCap(
@@ -227,6 +297,7 @@ export function sectionMark(route: DrawRoute | undefined, sectionId: string): Se
   if (!route || route.vague) return null;
   let tier: Exclude<TintTier, "none"> | null = null;
   let evidence: string | undefined;
+  let answer: SectionMark["answer"];
   let gist = false;
   const numbers: number[] = [];
   const hits = new Map<string, number>();
@@ -238,6 +309,10 @@ export function sectionMark(route: DrawRoute | undefined, sectionId: string): Se
     const at = section.tier;
     numbers.push(q + 1);
     if (entry.question === GIST_QUESTION) gist = true;
+    // 2-B6-01: the first verified answer to name the section gives the row its quote.
+    if (!answer && "answer" in section && section.answer && section.evidence) {
+      answer = { quote: section.evidence, ...(section.answer.paragraph !== undefined ? { paragraph: section.answer.paragraph } : {}) };
+    }
     if (tier === null || TIER_RANK[at] > TIER_RANK[tier]) {
       tier = at;
       evidence = section.evidence;
@@ -264,6 +339,7 @@ export function sectionMark(route: DrawRoute | undefined, sectionId: string): Se
     // Stable: equal counts keep the order the questions gave them.
     hits: [...hits].map(([term, count]) => ({ term, count })).sort((a, b) => b.count - a.count),
     ...(evidence !== undefined ? { evidence } : {}),
+    ...(answer ? { answer } : {}),
     paragraphs,
   };
 }

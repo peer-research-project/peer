@@ -189,7 +189,18 @@ describe("PaperBody — the merged route's strong cap counts leaf rows (P10-06d)
     );
     const tiers = tiersOf(merged);
 
-    expect(tiers).toEqual({ g: "strong", d: "strong", a: "strong", b: "strong", c: "medium" });
+    // 2-B6-01: d is a verified answer, so the keyword-only strong rows (a, b, c and the group g that wears one) show "relevant". The cap
+    // of three over leaf rows is still proved below, with a model row that carries no answer mark.
+    expect(tiers).toEqual({ g: "medium", d: "strong", a: "medium", b: "medium", c: "medium" });
+  });
+
+  it("2-B6-01: with a model row that is no answer (a read-next), the cap counts leaves as before: a group takes no slot, three leaves stay strong", () => {
+    const merged = mergeQuestionRoute(
+      tier0({ g: row("strong", { group: true, paragraphs: [] }), a: row("strong"), b: row("strong"), c: row("strong"), d: row("medium") }),
+      questionRouteOverlay([{ question: Q, verdict: "answered" as const, answers: [], readNext: [{ sectionId: "d", why: "w", kind: "answer" as const }] }]),
+    );
+
+    expect(tiersOf(merged)).toEqual({ g: "strong", d: "strong", a: "strong", b: "strong", c: "medium" });
   });
 
   it("still puts the model's strong rows first among the leaves, and keeps a demoted leaf's evidence", () => {
@@ -198,12 +209,24 @@ describe("PaperBody — the merged route's strong cap counts leaf rows (P10-06d)
       questionRouteOverlay(answered("d", "e")),
     );
 
-    expect(tiersOf(merged)).toEqual({ a: "strong", g: "strong", b: "medium", c: "medium", d: "strong", e: "strong" });
+    // 2-B6-01: d and e are verified answers; every keyword-only strong row (a, b, c and the group g) shows "relevant". The cap itself
+    // (three leaves) is proved by the read-next test above.
+    expect(tiersOf(merged)).toEqual({ a: "medium", g: "medium", b: "medium", c: "medium", d: "strong", e: "strong" });
     expect(merged!.byQuestion[0].sections.d.evidence).toBe("Model says d.");
   });
 
   it("counts a row that is not marked as a group row, so the cap of three stands for leaf rows as before", () => {
     const merged = mergeQuestionRoute(tier0({ a: row("strong"), b: row("strong"), c: row("strong"), d: row("strong") }), questionRouteOverlay(answered("d")));
+
+    // 2-B6-01: d is a verified answer, so a, b and c (keyword-only) are "relevant".
+    expect(tiersOf(merged)).toEqual({ a: "medium", b: "medium", c: "medium", d: "strong" });
+  });
+
+  it("2-B6-01: a row that is not marked as a group row counts toward the cap of three when the model's row is a read-next", () => {
+    const merged = mergeQuestionRoute(
+      tier0({ a: row("strong"), b: row("strong"), c: row("strong"), d: row("strong") }),
+      questionRouteOverlay([{ question: Q, verdict: "answered" as const, answers: [], readNext: [{ sectionId: "d", why: "w", kind: "answer" as const }] }]),
+    );
 
     expect(tiersOf(merged)).toEqual({ a: "strong", b: "strong", c: "medium", d: "strong" });
   });
@@ -231,8 +254,9 @@ describe("PaperBody — the merged route's strong cap counts leaf rows (P10-06d)
     const merged = mergeQuestionRoute(route, questionRouteOverlay([{ question: q, verdict: "answered", answers: [{ text: "x", evidence: "Model says x.", sectionId: "x" }], readNext: [] }]));
     const tiers = tiersOf(merged);
 
-    expect(tiers.res).toBe("strong");
+    // 2-B6-01: x is a verified answer: it is strong and the keyword-only rows, the group `res` among them, show "relevant".
+    expect(tiers.res).toBe("medium");
     expect(tiers.x).toBe("strong");
-    expect(["r1", "r2", "r3", "r4", "x"].filter((id) => tiers[id] === "strong")).toHaveLength(3);
+    expect(["r1", "r2", "r3", "r4", "x"].filter((id) => tiers[id] === "strong")).toHaveLength(1);
   });
 });

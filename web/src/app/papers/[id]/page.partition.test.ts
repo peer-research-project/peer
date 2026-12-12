@@ -44,7 +44,8 @@ function partitionProblems(raw: string): string[] {
   if (overlay >= 0 && hook >= 0 && overlay < hook) problems.push("the closing split is made before the model's partition is known");
   if (overlay >= 0 && shown >= 0 && overlay > shown) problems.push("the overlay reads its partition before it is made");
 
-  if (merged < 0 || !/const mergedRoute = useMemo\( ?\(\) => mergeQuestionRoute\(tier0Route, questionRouteOverlay\(report\?\.forYourQuestions\)\), \[tier0Route, report\?\.forYourQuestions\],? ?\);/.test(text))
+  // 2-B6-01: the overlay also reads the body (to find each verified quote's paragraph), so the body is among the memo's inputs.
+  if (merged < 0 || !/const mergedRoute = useMemo\( ?\(\) => mergeQuestionRoute\(tier0Route, questionRouteOverlay\(report\?\.forYourQuestions, reading\?\.body\)\), \[tier0Route, report\?\.forYourQuestions, reading\?\.body\],? ?\);/.test(text))
     problems.push("the merged route (Tier 0 and the model's overlay) is no longer its own memo");
   if (route < 0 || !/const route = useMemo\( ?\(\) => withPartitionMarks\(mergedRoute, reading\?\.map, reading\?\.body, overlayPartition\), \[mergedRoute, reading\?\.map, reading\?\.body, overlayPartition\],? ?\);/.test(text))
     problems.push("the route is not the merged route with the group marks folded in, memoised on the merged route, the map, the body and the partition");
