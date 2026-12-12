@@ -1445,6 +1445,181 @@ export async function cutPdfPage(source: PdfSource, pageNumber: number): Promise
   }
 }
 
+// ── Regions and whole pages as pictures (PDF garbled text, G3) ───────────
+//
+// An equation's text from a PDF is wrong by construction (Greek read as Latin, big brackets as control
+// characters), so the reader shows a picture cut from the page instead. These two calls draw one box, or one
+// whole page, of a PDF as a PNG. Same engine, same slot limit, same one-page byte ceiling as a figure cut.
+
+/** A box in PDF user space: x0, y0, x1, y1 in points, origin at the page's bottom left. */
+export type PdfBox = [x0: number, y0: number, x1: number, y1: number];
+
+export interface PdfRenderOptions {
+  /** Pixels per point; 3 (about 216 DPI) for a region, 1.5 for a page. Lowered to stay under the pixel ceiling. */
+  scale?: number;
+  /** Region only: cut the blank margin away, keeping `REGION_TRIM_PADDING` points of it. Default true. */
+  trim?: boolean;
+}
+
+export interface PdfRendered {
+  png: Uint8Array;
+  width: number;
+  height: number;
+}
+
+const REGION_SCALE = 3;
+const PAGE_SCALE = 1.5;
+/** Points of white kept around the ink of a trimmed region. */
+export const REGION_TRIM_PADDING = 3;
+/** The most a region's box may hold, in points squared: a page and a half. A box beyond it is not an equation. */
+const MAX_REGION_AREA = 612 * 792 * 1.5;
+/** Pixels of a picture this module will draw (the figure cut's own ceiling). */
+export const MAX_RENDER_PIXELS = MAX_PIXELS;
+const INK_THRESHOLD = 245;
+
+/** The scale at which `rect` (points) stays under the pixel ceiling, never above `wanted`. */
+function fitScale(rect: Rect, wanted: number): number {
+  const points = Math.max(1, width(rect) * height(rect));
+  return Math.min(wanted, Math.sqrt((MAX_RENDER_PIXELS / points)) * 0.99);
+}
+
+/** Draws `clip` (page space, points) at `scale`; null when it comes to nothing. Pixmap handed to `then`. */
+function drawClip<T>(mupdf: Mupdf, page: Page, clip: Rect, scale: number, then: (pixmap: InstanceType<Mupdf["Pixmap"]>) => T): T | null {
+  const bbox = roundOut([clip[0] * scale, clip[1] * scale, clip[2] * scale, clip[3] * scale]);
+  const w = bbox[2] - bbox[0];
+  const h = bbox[3] - bbox[1];
+  if (w < 1 || h < 1 || w * h > MAX_RENDER_PIXELS) return null;
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, bbox, false);
+  try {
+    pixmap.clear(255);
+    const device = new mupdf.DrawDevice(mupdf.Matrix.identity, pixmap);
+    try {
+      page.run(device, [scale, 0, 0, scale, 0, 0]);
+      device.close();
+    } finally {
+      device.destroy();
+    }
+    return then(pixmap);
+  } finally {
+    pixmap.destroy();
+  }
+}
+
+/** The page-space bounds of the dark pixels in a pixmap, in points; null when it is all white. */
+function inkBounds(pixmap: InstanceType<Mupdf["Pixmap"]>, scale: number): Rect | null {
+  const px = pixmap.getPixels();
+  const stride = pixmap.getStride();
+  const n = pixmap.getNumberOfComponents();
+  const w = pixmap.getWidth();
+  const h = pixmap.getHeight();
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * stride;
+    for (let x = 0; x < w; x++) {
+      const at = row + x * n;
+      if (px[at] < INK_THRESHOLD || px[at + 1] < INK_THRESHOLD || px[at + 2] < INK_THRESHOLD) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  const origin = pixmap.getBounds();
+  return [(origin[0] + x0) / scale, (origin[1] + y0) / scale, (origin[0] + x1 + 1) / scale, (origin[1] + y1 + 1) / scale];
+}
+
+/** Opens one page of the source, runs `then` on it under the engine's slot limit, and cleans up. Null for
+ *  anything that is not a readable page (bad source, password, page out of range). Rejects only when the engine
+ *  cannot load. */
+async function withPdfPage<T>(
+  source: PdfSource,
+  pageNumber: number,
+  then: (mupdf: Mupdf, page: Page, bounds: Rect) => T,
+): Promise<T | null> {
+  const byteLength = sourceByteLength(source);
+  if (byteLength === null || byteLength === 0 || byteLength > MAX_ONE_PAGE_PDF_BYTES) return null;
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) return null;
+  const mupdf = await loadMupdf();
+  const release = await acquireSlot();
+  let doc: Document | null = null;
+  try {
+    try {
+      doc = openPdf(mupdf, source);
+    } catch {
+      return null;
+    }
+    if (doc.needsPassword() || pageNumber > doc.countPages()) return null;
+    const page = doc.loadPage(pageNumber - 1);
+    try {
+      const b = page.getBounds();
+      return then(mupdf, page, [b[0], b[1], b[2], b[3]]);
+    } finally {
+      page.destroy();
+    }
+  } catch (error) {
+    console.warn("[figures/pdf-engine] a page would not render:", error);
+    return null;
+  } finally {
+    doc?.destroy();
+    release();
+  }
+}
+
+/**
+ * The box `box` (PDF user space, points, origin bottom left, on page `pageNumber`) of the PDF as a PNG, its
+ * blank margin trimmed away unless `trim` is false. Null when the box is not a box on the page, is larger than
+ * a page and a half, or holds nothing but white (a picture of nothing is not a picture of the equation).
+ */
+export async function renderPdfRegion(
+  source: PdfSource,
+  pageNumber: number,
+  box: PdfBox,
+  opts: PdfRenderOptions = {},
+): Promise<PdfRendered | null> {
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => Number.isFinite(v))) return null;
+  // The box as asked, before the page cuts it down: an equation is never larger than a page and a half.
+  if (Math.abs((box[2] - box[0]) * (box[3] - box[1])) > MAX_REGION_AREA) return null;
+  return withPdfPage(source, pageNumber, (mupdf, page, bounds) => {
+    // User space (y up) to page space (y down, rotation applied): the page's own transform.
+    const transform: Matrix = page instanceof mupdf.PDFPage ? page.getTransform() : [1, 0, 0, -1, 0, bounds[3]];
+    const [a, b, c, d, e, f] = transform;
+    const corners = [[box[0], box[1]], [box[2], box[3]], [box[0], box[3]], [box[2], box[1]]].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+    const xs = corners.map((p) => p[0]);
+    const ys = corners.map((p) => p[1]);
+    const clip = intersect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], bounds);
+    if (isEmpty(clip) || width(clip) < 1 || height(clip) < 1) return null;
+
+    let target = clip;
+    if (opts.trim !== false) {
+      // A cheap look at 1.5 px/pt finds where the ink is; the picture itself is drawn once, at full scale.
+      const lookScale = fitScale(clip, 1.5);
+      const ink = drawClip(mupdf, page, clip, lookScale, (pixmap) => inkBounds(pixmap, lookScale));
+      if (!ink) return null;
+      target = intersect([ink[0] - REGION_TRIM_PADDING, ink[1] - REGION_TRIM_PADDING, ink[2] + REGION_TRIM_PADDING, ink[3] + REGION_TRIM_PADDING], clip);
+      if (isEmpty(target)) return null;
+    }
+    const scale = fitScale(target, opts.scale && opts.scale > 0 ? opts.scale : REGION_SCALE);
+    return drawClip(mupdf, page, target, scale, (pixmap) => {
+      const png = pixmap.asPNG();
+      return png.byteLength ? { png, width: pixmap.getWidth(), height: pixmap.getHeight() } : null;
+    });
+  });
+}
+
+/** Page `pageNumber` of the PDF, whole, as a PNG at `scale` pixels per point (1.5 by default), lowered to
+ *  stay under the pixel ceiling. Null for a page that is not there. */
+export async function renderPdfPage(source: PdfSource, pageNumber: number, opts: Pick<PdfRenderOptions, "scale"> = {}): Promise<PdfRendered | null> {
+  return withPdfPage(source, pageNumber, (mupdf, page, bounds) => {
+    const scale = fitScale(bounds, opts.scale && opts.scale > 0 ? opts.scale : PAGE_SCALE);
+    return drawClip(mupdf, page, bounds, scale, (pixmap) => {
+      const png = pixmap.asPNG();
+      return png.byteLength ? { png, width: pixmap.getWidth(), height: pixmap.getHeight() } : null;
+    });
+  });
+}
+
 function graftOnePage(mupdf: Mupdf, source: PDFDocument, index: number): Uint8Array | null {
   const out = new mupdf.PDFDocument();
   const objects: PDFObject[] = [];
