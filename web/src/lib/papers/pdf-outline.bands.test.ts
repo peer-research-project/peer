@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOutline, type PdfPageText, type PdfTextItem } from "./pdf-outline";
+import { buildOutline, equationOf, linesOfPage, type PdfPageText, type PdfTextItem } from "./pdf-outline";
 
 // Round 4 (C-E): an equation's band, its box and its number. Every text is invented.
 
@@ -117,5 +117,56 @@ describe("a row that runs a sentence on is prose, not part of the band (round 4,
     expect(eq?.box && eq.box[3]).toBeLessThanOrEqual(708 - 10 * 0.45);
     expect(eq?.box && eq.box[3]).toBeGreaterThan(683 + 6);
     expect((outlineOf(withTail).sections ?? []).map((s) => s.text).join("\n")).toContain("eta");
+  });
+});
+
+describe("a number standing alone at the right margin (round 4, E3)", () => {
+  const orphan = pageWith((top) => [
+    mathRow("0 RT", top, 150),
+    { y: top - 8, items: [item("E = E0 + ln for n = 0,1", { y: top - 8, x: 100, width: 220 })] },
+    mathRow("zF a(v)", top - 16, 150),
+    { y: top - 24, items: [item("(26)", { y: top - 24, x: 330, width: 18 })] },
+  ]);
+
+  it("finds the equation from the rows beside the number and boxes the whole display", () => {
+    const eq = first(orphan);
+    expect(eq?.number).toBe("(26)");
+    expect(eq?.text).toContain("E = E0");
+    const top = 780 - 60 - 24;
+    expect(eq?.box && eq.box[3]).toBeGreaterThan(top);
+    expect(eq?.box && eq.box[1]).toBeLessThan(top - 24 - 1);
+    const body = (outlineOf(orphan).sections ?? []).map((s) => s.text).join("\n");
+    expect(body).not.toContain("(26)");
+  });
+
+  it("ignores a lone bracketed number that has no equals sign beside it (a table's index)", () => {
+    const table = pageWith((top) => [
+      mathRow("Au 799 4", top, 150),
+      mathRow("Cu 100 2", top - 14, 150),
+      { y: top - 28, items: [item("Ag -125 0", { y: top - 28, x: 100, width: 90 })] },
+      { y: top - 42, items: [item("(100)", { y: top - 42, x: 330, width: 20 })] },
+    ]);
+    expect(outlineOf(table).equations ?? []).toEqual([]);
+  });
+});
+
+describe("a number an OCR layer writes in three runs (round 4, E4)", () => {
+  const scanRow = (text: string): PdfTextItem[] => [
+    item(text, { y: 500, x: 100, width: 150 }),
+    item(" ", { y: 500, x: 250, width: 190 }),
+    item("( 1", { y: 500, x: 440, width: 13 }),
+    item(" ", { y: 500, x: 453, width: 1 }),
+    item(")", { y: 500, x: 454, width: 4 }),
+  ];
+
+  it("is the number of the equation on that row", () => {
+    const lines = linesOfPage({ page: 1, items: scanRow("A = K S") });
+    expect(equationOf(lines[0])?.number).toBe("(1)");
+  });
+
+  it("still refuses a sentence that ends in a bracket of its own", () => {
+    const lines = linesOfPage({ page: 1, items: [item("the rate was fixed at A = 2 (see", { y: 500, x: 100, width: 150 }), item(" ", { y: 500, x: 250, width: 190 }), item("(2", { y: 500, x: 440, width: 8 }), item(")", { y: 500, x: 448, width: 4 })] });
+    // the bracket opens in a run of its own here too, so it reads as a number; the guard is the words before it
+    expect(equationOf(lines[0])).toBeNull();
   });
 });

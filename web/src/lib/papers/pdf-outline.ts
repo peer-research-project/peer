@@ -1056,13 +1056,18 @@ function inkOf(runs: readonly PdfTextItem[]): { left: number; right: number } {
   return { left: round(Math.min(...used.map((i) => i.x))), right: round(Math.max(...used.map((i) => i.x + (i.width || 0)))) };
 }
 
-/** The row's last run and the gap before it; nothing for a row of one run. */
+/** The row's last run and the gap before it; nothing for a row of one run. An OCR layer can write a number in three runs
+ *  ("( 1", " ", ")"): when the last run is a closing bracket alone, the tail reaches back to the run that opens it. */
 function tailOf(runs: readonly PdfTextItem[]): { tail?: { text: string; gap: number } } {
   const ink = runs.filter((run) => run.str.trim());
   if (ink.length < 2) return {};
-  const last = ink[ink.length - 1];
-  const before = ink[ink.length - 2];
-  return { tail: { text: last.str.trim(), gap: round(last.x - (before.x + (before.width || 0))) } };
+  let from = ink.length - 1;
+  if (ink[from].str.trim() === ")" && from >= 1 && ink[from - 1].str.trim().startsWith("(")) from -= 1;
+  const first = ink[from];
+  const before = ink[from - 1];
+  if (!before) return {};
+  const text = ink.slice(from).map((run) => run.str.trim()).join(" ");
+  return { tail: { text, gap: round(first.x - (before.x + (before.width || 0))) } };
 }
 
 /** P12-64: sizes this close (points) are one size when the title is read: a title wraps onto lines set alike. */
@@ -1785,6 +1790,7 @@ const LATIN_WORD = /^\p{Lu}?\p{Ll}{2,}$/u;
 const LATIN_ONLY = /^\p{Script=Latin}+$/u;
 /** The words a display is led into or carried on by ("and", "where"): a row that opens with one is the sentence's. */
 const LEAD_WORDS = new Set(["and", "or", "where", "with", "if", "then", "when", "here", "thus", "hence", "but", "so", "as", "whence", "while"]);
+const ORPHAN_LABEL = /^\(\s*(?:\d{1,3}\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)$/;
 
 /** The words of a row: three letters or more, Latin, lower case after the first letter, and not a function name ("kT", "hixi" are not words of a sentence only by count). */
 function wordsOf(text: string): string[] {
@@ -3762,11 +3768,22 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   const byPage = new Map<number, PdfLine[]>();
   for (const line of lines) byPage.set(line.page, [...(byPage.get(line.page) ?? []), line]);
   const bandContext: BandContext = { byPage, body, leading, wall, notation };
-  const isEquationRow = (line: PdfLine): boolean => equationOf(line) !== null;
+  const labelRows = new Set(lines.filter((line) => !line.block && ORPHAN_LABEL.test(line.text.trim()) && !wall(line) && !equationOf(line)));
+  const isEquationRow = (line: PdfLine): boolean => labelRows.has(line) || equationOf(line) !== null;
   const bands = new Map<PdfLine, EquationBand | null>();
+  const orphans = new Map<PdfLine, { number: string; text: string }>();
   for (const line of lines) {
-    if (line.block || wall(line) || equationOf(line) === null) continue;
+    if (line.block || wall(line)) continue;
+    const label = labelRows.has(line);
+    if (!label && equationOf(line) === null) continue;
     const band = displayBandOf([line], bandContext, isEquationRow);
+    if (label) {
+      // A number standing alone at the right margin: the equation is the rows of the band beside it, when they hold a symbol.
+      if (!band || band.rows.length === 0 || band.rows.length > 6 || !band.rows.some((row) => /[=\u2248\u2261\u221d]/.test(row.text))) continue;
+      if (leftOf(line) < Math.max(...band.rows.map(rightOf)) - 6) continue;
+      const text = [...band.rows].sort((a, b) => b.y - a.y || a.x - b.x).map((row) => row.text.trim()).join(" ").replace(/\s+/g, " ").trim();
+      orphans.set(line, { number: `(${line.text.trim().replace(/[()\s]/g, "")})`, text });
+    }
     bands.set(line, band);
     for (const row of band?.rows ?? []) absorbed.add(row);
   }
@@ -3948,6 +3965,12 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     lastHeading = null;
     if (!reading) continue;
     if (title && line.page === 1 && titleSizeOf(line) > body.size * 1.25) continue;
+    const orphan = orphans.get(line);
+    if (orphan) {
+      equations.push({ text: orphan.text, number: orphan.number, ...boxOf([line]) });
+      held.push({ ...line, text: blockMarker(equations.length - 1), block: true });
+      continue;
+    }
     const equation = equationOf(line);
     if (equation) {
       // The equation keeps its place in the prose as a marker paragraph,
