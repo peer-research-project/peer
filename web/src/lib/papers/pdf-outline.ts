@@ -3033,7 +3033,72 @@ const GROUP_STEP = 0.3;
  * one of its own is read with; it is found from `pages` unless the caller has
  * it already.
  */
-export function buildOutline(pages: PdfPageText[], prior: Gutter | null = gutterPrior(pages)): PdfOutline {
+/**
+ * 1-B2-01 (G2): a scan's OCR layer gets its own font object on every page (pdf.js names fonts by loaded object), so
+ * "set in another face than the body" is true of every line on every page but one, and each paragraph-opening line
+ * of a scan read as a heading. The reading is a scan's when fewer than a quarter of the characters are set in
+ * fonts that more than one page uses (scans 0-6 %, born-digital papers 76-100 % in the owner's library). For a scan,
+ * each page's dominant face among its body-size items is renamed to one shared id, so "the body's face" means the
+ * same thing on every page. A born-digital paper is returned untouched.
+ */
+const SCAN_SHARED_FONT_SHARE = 0.25;
+/** The sizes read as body size: within this share of the paper's heaviest size. */
+const SCAN_BODY_WINDOW = 0.25;
+const SCAN_BODY_FONT = "scan-body";
+
+export function readAsScan(pages: readonly PdfPageText[]): boolean {
+  const pagesOfFont = new Map<string, Set<number>>();
+  const chars = new Map<string, number>();
+  for (const page of pages) {
+    for (const item of page.items) {
+      const n = item.str.length;
+      if (n === 0) continue;
+      chars.set(item.fontName, (chars.get(item.fontName) ?? 0) + n);
+      const seen = pagesOfFont.get(item.fontName) ?? new Set<number>();
+      seen.add(page.page);
+      pagesOfFont.set(item.fontName, seen);
+    }
+  }
+  let total = 0;
+  let shared = 0;
+  for (const [font, n] of chars) {
+    total += n;
+    if ((pagesOfFont.get(font)?.size ?? 0) >= 2) shared += n;
+  }
+  // A paper of one page has no other page to share with: never a scan by this reading.
+  return pages.length >= 2 && total > 0 && shared < total * SCAN_SHARED_FONT_SHARE;
+}
+
+export function withSharedBodyFont(pages: PdfPageText[]): PdfPageText[] {
+  const bySize = new Map<number, number>();
+  for (const page of pages) {
+    for (const item of page.items) {
+      const key = Math.round(item.height * 2) / 2;
+      bySize.set(key, (bySize.get(key) ?? 0) + item.str.length);
+    }
+  }
+  const body = [...bySize].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (body === undefined) return pages;
+  return pages.map((page) => {
+    const byFont = new Map<string, number>();
+    for (const item of page.items) {
+      if (Math.abs(item.height - body) <= body * SCAN_BODY_WINDOW) {
+        byFont.set(item.fontName, (byFont.get(item.fontName) ?? 0) + item.str.length);
+      }
+    }
+    // A page with nothing near the paper's body size (a figure page, a plate) takes its own heaviest face.
+    if (byFont.size === 0) for (const item of page.items) byFont.set(item.fontName, (byFont.get(item.fontName) ?? 0) + item.str.length);
+    const dominant = [...byFont].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (dominant === undefined) return page;
+    return { ...page, items: page.items.map((item) => (item.fontName === dominant ? { ...item, fontName: SCAN_BODY_FONT } : item)) };
+  });
+}
+
+export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): PdfOutline {
+  // 1-B2-01: a scan's page-local font ids are made comparable first.
+  const scan = readAsScan(rawPages);
+  const pages = scan ? withSharedBodyFont(rawPages) : rawPages;
+  const prior = priorIn === undefined ? gutterPrior(pages) : priorIn;
   const drawn = pages.flatMap((page) => linesOfPageWith(page, prior));
   if (drawn.length === 0 || drawn.reduce((n, l) => n + l.text.length, 0) < 200) {
     return { pageCount: pages.length, reason: "no-text-layer" };
