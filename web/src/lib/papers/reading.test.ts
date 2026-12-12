@@ -1045,11 +1045,11 @@ describe("buildReading — where the figure pictures are drawn from (P9-42)", ()
       ATTACHED_LINK,
     );
   const urlsOf = (reading: PaperReading) => reading.body.flatMap((s) => s.figures ?? []).map((f) => f.imageUrl);
-  // E1 (PDF garbled text): `originalPages.paperId` is where the page pictures are drawn from, so it moves with the
-  // figure pictures; the page count is the document's and does not.
+  // E1 / ruling 14 (PDF garbled text): `originalPages` exists only for an upload's pages, so a supplement reading has
+  // it (drawn from the attached upload) and the public paper's own reading does not; it is left out of the comparison.
   const withoutUrls = (reading: PaperReading) => ({
     ...reading,
-    originalPages: reading.originalPages && { ...reading.originalPages, paperId: undefined },
+    originalPages: undefined,
     body: reading.body.map((s) => ({ ...s, figures: s.figures?.map((f) => ({ ...f, imageUrl: undefined })) })),
   });
   const supplement = (options: { figuresFrom?: string }, fullText = attachedText(), paper: Paper = normalPaper) =>

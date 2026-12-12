@@ -20,6 +20,7 @@ import type { ExtractedFigureCaption, ExtractedTable } from "./html-text";
 import type { ExtractedDocument } from "./html-text";
 import type { FullTextResult } from "./full-text";
 import type { SourceLink } from "./source-links";
+import { bareUploadId } from "./upload-id";
 import { readableSections, readingMapOf, type ReadingMap } from "./reading-map";
 import {
   QUANTITY_STRICT,
@@ -926,7 +927,7 @@ export function buildReading(
     method,
     caveats,
     body,
-    ...(pdfIdentity && doc?.pageCount && doc.pageCount > 0
+    ...(pdfIdentity && bareUploadId(pdfIdentity.paperId) && doc?.pageCount && doc.pageCount > 0
       ? { originalPages: { paperId: pdfIdentity.paperId, pageCount: Math.min(doc.pageCount, MAX_ORIGINAL_PAGES) } }
       : {}),
     ...(map ? { map } : {}),

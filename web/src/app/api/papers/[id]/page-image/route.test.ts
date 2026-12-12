@@ -64,7 +64,6 @@ afterAll(async () => {
 // Page 1: a 100 x 50 pt black mark whose top is 200 pt from the page top, so 542..592 up from the bottom.
 const PDF = figurePdf([{ shapes: [{ kind: "rect", x: 100, top: 200, w: 100, h: 50, fill: [0, 0, 0] }] }, {}]);
 const PUBLIC_ID = "arxiv:2610.00003";
-const PUBLIC_CACHE = "public, s-maxage=86400, stale-while-revalidate=604800";
 const PRIVATE_CACHE = "private, no-store";
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const STRANGER = "33333333-3333-4333-8333-333333333333";
@@ -141,31 +140,17 @@ describe("GET /api/papers/[id]/page-image — the parameters", () => {
   });
 });
 
-describe("GET /api/papers/[id]/page-image — a public paper", () => {
-  it("answers the whole page as a PNG of the bounded size, with the public edge cache", async () => {
+describe("GET /api/papers/[id]/page-image — a public paper (ruling 14: uploads only)", () => {
+  it("refuses a public paper's id 404, no-store, before any lookup, fetch or engine run", async () => {
     const res = await call(PUBLIC_ID, "?page=1");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("image/png");
-    expect(res.headers.get("Cache-Control")).toBe(PUBLIC_CACHE);
-    expect(res.headers.get("Vary")).toBeNull();
-    const info = pngInfo(new Uint8Array(await res.arrayBuffer()));
-    expect(info.signature).toBe(true);
-    expect(info.width).toBe(918); // 612 pt at 1.5 px/pt
-    expect(info.height).toBe(1188);
-    expect(mocks.renderPdfPage).toHaveBeenCalledWith(expect.any(Uint8Array), 1);
-  });
-
-  it("answers 404 for a page past the document and for no PDF, 502 when the PDF cannot be fetched or the engine fails", async () => {
-    expect((await call(PUBLIC_ID, "?page=3")).status).toBe(404);
-    mocks.getFullText.mockResolvedValueOnce({ status: "ok", doc: { source: "html", sections: [], figureCaptions: [] }, sourceLink: { url: "https://x/y", kind: "html", label: "x", rank: 1 }, attempts: [] });
-    expect((await call(PUBLIC_ID, "?page=1")).status).toBe(404);
-    mocks.getPdfBytes.mockResolvedValueOnce({ error: "download failed" });
-    expect((await call(PUBLIC_ID, "?page=1")).status).toBe(502);
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    mocks.renderPdfPage.mockRejectedValueOnce(new Error("no wasm"));
-    const res = await call(PUBLIC_ID, "?page=1");
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(404);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Content-Type")).not.toBe("image/png");
+    expect((await res.json()).error).toBe("Original pages are offered for your own uploaded PDFs.");
+    expect(mocks.fetchPaperById).not.toHaveBeenCalled();
+    expect(mocks.getFullText).not.toHaveBeenCalled();
+    expect(mocks.getPdfBytes).not.toHaveBeenCalled();
+    expect(mocks.renderPdfPage).not.toHaveBeenCalled();
   });
 });
 

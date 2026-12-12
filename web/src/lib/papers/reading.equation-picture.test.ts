@@ -43,7 +43,7 @@ describe("placeEquationPictures", () => {
 
 describe("buildReading — the equations of a PDF", () => {
   const paper = { ...(normalPaperJson as unknown as Paper), id: "upload:0123456789abcdef" } as Paper;
-  const readingOf = (source: "pdf" | "ar5iv", textQuality?: ExtractedDocument["textQuality"]) => {
+  const readingOf = (source: "pdf" | "ar5iv", textQuality?: ExtractedDocument["textQuality"], forPaper: Paper = paper) => {
     const doc: ExtractedDocument = {
       sections: [{ id: "s0", heading: "1 Results", canonical: "results", text: `The rate follows an Arrhenius law here.\n\n${blockMarker(0)}\n\nWhere the barrier is set by the surface energy.` }],
       figureCaptions: [],
@@ -53,7 +53,7 @@ describe("buildReading — the equations of a PDF", () => {
       ...(textQuality ? { textQuality } : {}),
     };
     const fullText = { status: "ok", doc, sourceLink: { url: "https://x/y.pdf", kind: "pdf", label: "upload", rank: 0 }, attempts: [] } as unknown as FullTextResult;
-    return buildReading(paper, fullText, new Date("2026-09-06T12:00:00.000Z"));
+    return buildReading(forPaper, fullText, new Date("2026-09-06T12:00:00.000Z"));
   };
 
   it("hands a placed PDF equation its picture route, keeping page, box and number", () => {
@@ -74,5 +74,15 @@ describe("buildReading — the equations of a PDF", () => {
   it("E1: says which PDF's pages the reader can draw, and how many; nothing for a source that is not a PDF", () => {
     expect(readingOf("pdf").originalPages).toEqual({ paperId: "upload:0123456789abcdef", pageCount: 6 });
     expect(readingOf("ar5iv").originalPages).toBeUndefined();
+  });
+
+  it("ruling 14: a public paper's reading has no originalPages, even from a PDF; an upload-sourced supplement has", () => {
+    const publicPaper = { ...paper, id: "arxiv:2610.00001" } as Paper;
+    expect(readingOf("pdf", undefined, publicPaper).originalPages).toBeUndefined();
+    expect(readingOf("pdf", undefined, { ...paper, id: "upload:ZZZ" } as Paper).originalPages).toBeUndefined();
+    const doc: ExtractedDocument = { sections: [{ id: "s0", heading: "1 R", canonical: "results", text: "Some words to read here for sure." }], figureCaptions: [], source: "pdf", pageCount: 4 };
+    const full = { status: "ok", doc, sourceLink: { url: "u", kind: "pdf", label: "upload", rank: 0 }, attempts: [] } as unknown as FullTextResult;
+    const supplement = buildReading(publicPaper, full, new Date("2026-09-06T12:00:00.000Z"), { figuresFrom: "upload:0123456789abcdef" });
+    expect(supplement.originalPages).toEqual({ paperId: "upload:0123456789abcdef", pageCount: 4 });
   });
 });

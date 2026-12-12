@@ -11,6 +11,7 @@
 
 import { type NextRequest } from "next/server";
 import { renderPdfPage } from "@/lib/figures/pdf-engine";
+import { claimsUploadId } from "@/lib/papers/upload-id";
 import { MAX_PICTURE_PAGE, pictureError, servePdfPicture, wholeNumber } from "@/lib/figures/pdf-picture-route";
 
 export const runtime = "nodejs";
@@ -21,6 +22,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const paperId = decodeURIComponent(id);
   const page = wholeNumber(req.nextUrl.searchParams.get("page"), MAX_PICTURE_PAGE);
   if (page === null) return pictureError(paperId, 400, "page required");
+  // Ruling 14: a whole page of a public paper, edge-cached, would be a re-hosted copy of someone else's PDF. Original
+  // pages are the owner's own uploads only; a public id is refused before any lookup, fetch or engine run.
+  if (!claimsUploadId(paperId)) return pictureError(paperId, 404, "Original pages are offered for your own uploaded PDFs.");
   return servePdfPicture({
     paperId,
     page,
