@@ -118,9 +118,9 @@ export interface ExtractedDocument {
   pageCount?: number;
   reason?: string | null;
   /**
-   * C1: how trustworthy the text is. `ocrLayer`: the PDF's text came from a scan's old OCR layer and may hold
-   * misreads. `unmappedGlyphs`: characters that could not be read and show the visible marker. Absent: nothing to
-   * report (the extractor sets it only when there is something).
+   * PDFs only (contract C1): facts about how readable the text layer is. `ocrLayer`: the pages are pictures with an
+   * invisible OCR text layer, so the words carry the OCR program's mistakes. `unmappedGlyphs`: how many characters the
+   * text shows as the visible unreadable marker (`lib/text/unreadable.ts`) instead of a guess. Absent: nothing to report.
    */
   textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
 }

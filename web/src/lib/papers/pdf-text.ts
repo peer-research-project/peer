@@ -32,6 +32,8 @@ import type { ExtractedDocument, ExtractedSection, ExtractedFigureCaption } from
 import { pictureNumber } from "./reading";
 import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { readBoundedResponse } from "./bounded-response";
+import { FontRepair, readPageOps, sweepUnlearned } from "./font-repair";
+import { countUnreadable } from "@/lib/text/unreadable";
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_PDF_BYTES = 18_000_000;
@@ -40,6 +42,8 @@ const MAX_PDF_BYTES = 18_000_000;
 // The one page loop below (`readPages`) serves a link and an upload alike.
 const MAX_PDF_PAGES = 100;
 const FETCH_VERSION = "2026-05-01-pdf-text";
+/** M2: the most time the pages' operator lists may take altogether (6-70 ms a page; a 100-page paper stays well under). */
+const OPS_BUDGET_MS = 10_000;
 
 export interface PdfTextResult {
   ok: boolean;
@@ -188,13 +192,18 @@ async function infoTitleOf(doc: { getMetadata(): Promise<{ info: unknown }> }): 
 }
 
 /** `readPages`, plus the Info /Title (R-T1) — one open of the PDF for both. */
-async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle?: string }> {
+async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle?: string; repair: FontRepair }> {
   // `unpdf` ships pdf.js built for a server runtime: no worker, no canvas,
   // no native code — the only build that runs unchanged in a function.
-  const { getDocumentProxy } = await import("unpdf");
-  const doc = await getDocumentProxy(new Uint8Array(bytes));
-  const pages: PdfPageText[] = [];
+  const { getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
+  // M2: `fontExtraProperties` keeps each font's program, whose glyph names say whether the font has any
+  // Unicode map at all (`font-repair.ts`, layer 0).
+  const doc = await getDocumentProxy(new Uint8Array(bytes), { fontExtraProperties: true } as Parameters<typeof getDocumentProxy>[1]);
+  const OPS = (await getResolvedPDFJS()).OPS;
+  const repair = new FontRepair();
+  const rawItems: PdfPageText["items"][] = [];
   const count = Math.min(doc.numPages, MAX_PDF_PAGES);
+  let opsMs = 0;
   for (let n = 1; n <= count; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
@@ -218,11 +227,21 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
         y: transform[5] ?? 0,
       });
     }
-    pages.push({ page: n, items });
+    rawItems.push(items);
+    // The glyph codes behind this page's text (M2). Bounded: past the budget a page is read as pdf.js gave it,
+    // and a font already known to be unmapped is marked instead of repaired there.
+    let glyphs = null;
+    if (opsMs < OPS_BUDGET_MS && repair.needsOps(items.map((item) => item.fontName))) {
+      const started = performance.now();
+      glyphs = (await readPageOps(page, { setFont: OPS.setFont }))?.glyphs ?? null;
+      opsMs += performance.now() - started;
+    }
+    repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName));
   }
+  const pages: PdfPageText[] = repair.repair(rawItems).map((items, i) => ({ page: i + 1, items }));
   const embedded = pages.length > 0 ? await embeddedTitlesOf(doc) : [];
   if (embedded.length > 0) pages[0].embeddedTitles = embedded;
-  return { pages, infoTitle: await infoTitleOf(doc) };
+  return { pages, infoTitle: await infoTitleOf(doc), repair };
 }
 
 /**
@@ -250,7 +269,7 @@ function withPageLigatures(pages: PdfPageText[]): PdfPageText[] {
   }));
 }
 
-function normalize(extractor: PdfOutline): ExtractedDocument {
+function normalize(extractor: PdfOutline, repair?: FontRepair): ExtractedDocument {
   // Numbered subsections took their parent's bucket in the outline's `flush()` (one inheritor told every
   // heading, text or not, P7-18) — the sections arrive with it, and no second pass runs here (P10-33,
   // BACKLOG-36). P0-01: each section keeps the page its heading sits on (the outline always knew it; this
@@ -301,7 +320,37 @@ function normalize(extractor: PdfOutline): ExtractedDocument {
   // word until the outline has joined the line. It is the one place every section's heading and text, every
   // caption and the title have passed through, and both callers (a link, an upload) arrive here. A paper whose
   // page-level pass restored every code comes back as the same object.
-  return restoreLigatures(doc);
+  return withoutUnlearnedGlyphs(restoreLigatures(doc), repair);
+}
+
+/**
+ * M2, layer 3: the private-use codes `font-repair.ts` handed out for glyphs of a font that has no Unicode map, which
+ * neither pass of the ligature learner settled from the paper's own words, become the visible marker. Counted over
+ * the finished text, so `textQuality.unmappedGlyphs` is how many marks the reader can see.
+ */
+function withoutUnlearnedGlyphs(doc: ExtractedDocument, repair?: FontRepair): ExtractedDocument {
+  const chars = repair?.privateChars ?? new Set<string>();
+  const sweep = (text: string) => sweepUnlearned(text, chars).text;
+  const swept: ExtractedDocument =
+    chars.size === 0
+      ? doc
+      : {
+          ...doc,
+          title: typeof doc.title === "string" ? sweep(doc.title) : doc.title,
+          sections: doc.sections.map((section) => ({ ...section, heading: sweep(section.heading), text: sweep(section.text) })),
+          figureCaptions: doc.figureCaptions.map((cap) => ({ ...cap, label: sweep(cap.label), caption: sweep(cap.caption) })),
+          ...(doc.equations ? { equations: doc.equations.map((eq) => (eq.text === undefined ? eq : { ...eq, text: sweep(eq.text) })) } : {}),
+        };
+  const unmapped = countMarks(swept);
+  return unmapped > 0 ? { ...swept, textQuality: { ...swept.textQuality, unmappedGlyphs: unmapped } } : swept;
+}
+
+function countMarks(doc: ExtractedDocument): number {
+  let total = countUnreadable(doc.title ?? "");
+  for (const section of doc.sections) total += countUnreadable(section.heading) + countUnreadable(section.text);
+  for (const cap of doc.figureCaptions) total += countUnreadable(cap.label) + countUnreadable(cap.caption);
+  for (const eq of doc.equations ?? []) total += countUnreadable(eq.text ?? "");
+  return total;
 }
 
 /** P10-34: the longest the measuring of a paper's figures may take; what is not measured by then carries no size. */
@@ -393,14 +442,15 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
   try {
     // P12-83 (§1h.463): a font whose own map reads capitals as lowercase ("sE" for "SE") is read as capitals again
     // from the paper's own evidence (`case-repair.ts`), before the ligatures and before the outline reads anything.
-    const pages = withPageLigatures(withPageCase(await readPages(download.bytes)));
+    const read = await readPdf(download.bytes);
+    const pages = withPageLigatures(withPageCase(read.pages));
     const outline = buildOutline(pages);
     if (!outline.sections || outline.sections.length === 0) {
       // A scan carries pictures of words, not words: say that, rather than
       // "no full text" as if the paper had none.
       return { ok: false, reason: outline.reason ?? "no-sections" };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline), download.bytes) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, read.repair), download.bytes) };
   } catch (err) {
     console.warn("[papers/pdf-text] read failed:", err instanceof Error ? err.name : typeof err);
     return { ok: false, reason: String(err) };
@@ -424,7 +474,7 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
 export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextResult> {
   try {
     // P12-83 (§1h.463): the capitals a font's own map reads as lowercase, repaired first (`case-repair.ts`).
-    const { pages: rawPages, infoTitle } = await readPdf(bytes);
+    const { pages: rawPages, infoTitle, repair } = await readPdf(bytes);
     const pages = withPageLigatures(withPageCase(rawPages));
     // Page 1's lines as printed, joined with spaces, before any of them is set
     // aside as the cover. Read in the columns the outline reads them in (P7-10:
@@ -433,17 +483,20 @@ export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextRes
     // line beside it.
     const prior = gutterPrior(pages);
     const page1Text = pages[0]
-      ? linesOfPageWith(pages[0], prior)
-          .map((line) => line.text)
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim()
+      ? sweepUnlearned(
+          linesOfPageWith(pages[0], prior)
+            .map((line) => line.text)
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim(),
+          repair.privateChars,
+        ).text
       : "";
     const outline = buildOutline(pages, prior);
     if (!outline.sections || outline.sections.length === 0) {
       return { ok: false, reason: outline.reason ?? "no-sections", page1Text: page1Text || undefined };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, repair), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
   } catch (err) {
     // The file is not a PDF pdf.js can open. Not a scan: say it failed. The
     // error names the problem, never the text.
