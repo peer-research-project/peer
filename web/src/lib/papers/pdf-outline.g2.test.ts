@@ -147,3 +147,29 @@ describe("2-B7-03 paired running heads on a short paper", () => {
     expect(all).toContain("Quillwort cathodes fade when the lattice strains under");
   });
 });
+
+describe("2-B7-04 the cover's overhang at the head of the right column", () => {
+  const col = (x: number, top: number, n: number, offset = 0): PdfTextItem[] =>
+    Array.from({ length: n }, (_, i) => item(PROSE[(i + offset) % PROSE.length], { x, y: top - i * 12 }));
+  const page = (overhang: boolean): PdfPageText => ({
+    page: 1,
+    items: [
+      item("A Study of Invented Cathodes", { y: 790, height: 18, x: 60, fontName: "bold" }),
+      item("Introduction", { y: 700, height: 12, x: 60, fontName: "bold" }),
+      ...col(60, 686, 14),
+      ...(overhang
+        ? [item("Jane Invented", { y: 740, height: 12, x: 380, fontName: "bold" }), item("Elmstead Institute, Norland", { y: 726, height: 9, x: 380 })]
+        : []),
+      ...col(380, 690, 14, 3),
+    ],
+  });
+  const headings = (p: PdfPageText) => (buildOutline([p, { ...p, page: 2, items: col(60, 700, 14) }]).sections ?? []).map((s) => s.heading);
+
+  it("drops a name at the head of the right column that stands above the first column", () => {
+    expect(headings(page(true))).not.toContain("Jane Invented");
+  });
+
+  it("leaves a right column whose first line is body prose alone", () => {
+    expect(headings(page(false))).toEqual(["Introduction"]);
+  });
+});

@@ -1541,6 +1541,49 @@ function openingFootOf(lines: PdfLine[], body: { size: number; font: string }, f
   return foot;
 }
 
+/** The cover's overhang stands more than this many pitches above the top of the column the first named part is in. */
+const OVERHANG_PITCHES = 1.5;
+/** A column break: the next line stands higher than the one before it by more than this many pitches. */
+const COLUMN_JUMP_PITCHES = 3;
+
+/**
+ * 2-B7-04 (G2): on a two-column opening page the cover (title, authors, summary) is read above the first named part in
+ * READING order, but the last author and his affiliation can stand at the head of the right column, which is read
+ * after the whole left column, so the cover cut does not reach them: the name became a heading and the affiliation sat
+ * inside the Introduction. The lines at the head of the next column that stand more than 1.5 pitches above the top of the
+ * first column (the first named part's own column) are that overhang — but only when the first of them is a heading
+ * candidate (a name set larger than the body); without that guard the rule took body prose of the right column in
+ * 20+ of 117 papers. Opening page only; never a scan.
+ */
+function coverOverhangOf(
+  lines: PdfLine[],
+  named: number,
+  body: { size: number; font: string },
+  furniture: Set<string>,
+): Set<PdfLine> {
+  const none = new Set<PdfLine>();
+  const page = lines[named].page;
+  const pitch = linePitch(lines) || body.size * 1.2;
+  // The first column's top: the highest line between the named part and the column break.
+  let top = lines[named].y;
+  let jump = -1;
+  for (let i = named + 1; i < lines.length && lines[i].page === page; i++) {
+    if (lines[i].y > lines[i - 1].y + COLUMN_JUMP_PITCHES * pitch) {
+      jump = i;
+      break;
+    }
+    if (!isFurniture(lines[i], furniture)) top = Math.max(top, lines[i].y);
+  }
+  if (jump < 0 || lines[jump].y <= top + OVERHANG_PITCHES * pitch) return none;
+  if (headingOf(lines[jump], bodyStyleOf(body)) === null) return none;
+  const run = new Set<PdfLine>();
+  for (let i = jump; i < lines.length && lines[i].page === page && lines[i].y > top + OVERHANG_PITCHES * pitch; i++) run.add(lines[i]);
+  return run;
+}
+
+/** `headingOf` reads a body's size and face only. */
+const bodyStyleOf = (body: { size: number; font: string }): BodyStyle => body;
+
 /** C P12-74 (M6): a footnote opens with its marker: a digit or one of the footnote symbols, directly before a letter
  *  ("1 Department of ...", "∗ Corresponding author"). Without the marker a 9 pt note under the text is the paper's. */
 const FOOTNOTE_MARKER = /^[\d∗*†‡§¶]\s?\p{L}/u;
@@ -3232,10 +3275,13 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     const head = headingOf(line, body);
     return head !== null && FRONT_MATTER_END.has(canonicalizeHeading(head));
   });
-  const isMarginPrint = marginPrintOf(lines, body, furniture, scan);
+  const marginPrint = marginPrintOf(lines, body, furniture, scan);
   // P12-51 (O6): a paper that names neither starts at its opening, found by its style; what stands above
   // it is the cover. The opening is read as text before the first heading, a section with no heading.
-  const start = firstNamed > 0 ? firstNamed : firstNamed < 0 ? openingStart(lines, body, furniture, isMarginPrint) : 0;
+  const start = firstNamed > 0 ? firstNamed : firstNamed < 0 ? openingStart(lines, body, furniture, marginPrint) : 0;
+  // 2-B7-04: the cover lines that stand at the head of the right column after the first named part are margin print too.
+  const overhang = firstNamed > 0 && !scan ? coverOverhangOf(lines, firstNamed, body, furniture) : new Set<PdfLine>();
+  const isMarginPrint = (line: PdfLine): boolean => marginPrint(line) || overhang.has(line);
   const read = start > 0 ? lines.slice(start) : lines;
 
   const sections: OutlineSection[] = [];
