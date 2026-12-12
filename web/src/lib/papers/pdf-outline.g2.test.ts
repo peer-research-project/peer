@@ -290,3 +290,33 @@ describe("1-B3-02 equation labels", () => {
     expect(equationOf(eq("the rate is = 0.5 and as shown in (3)", { text: "in (3)", gap: 2 }))).toBeNull();
   });
 });
+
+describe("1-B3-04 notation rows are not headings", () => {
+  // A big bracket glyph the font could not map (control characters around a symbol), set at 2.4 x the body, and the
+  // small fragment rows of the same stack.
+  const rows: Row[] = [
+    ["Introduction", { fontName: "head", height: 14 }],
+    ...PROSE.map((t): Row => [t]),
+    ["\u001d DG(crit)\u001e", { fontName: "math", height: 24 }],
+    ["RT RT", { height: 7 }],
+    ["kT", { height: 7 }],
+    ...PROSE.map((t): Row => [t]),
+    ["Results", { fontName: "head", height: 14 }],
+    ...PROSE.map((t): Row => [t]),
+  ];
+  const pages = [pageOf(1, rows, 780, 18), pageOf(2, PROSE.map((t): Row => [t]))];
+
+  it("keeps the bracket glyph row and the fragment rows out of headings and prose", () => {
+    const sections = buildOutline(pages).sections ?? [];
+    expect(sections.map((s) => s.heading)).toEqual(["Introduction", "Results"]);
+    const text = sections.map((s) => s.text).join("\n");
+    expect(text).not.toContain("RT RT");
+    expect(text).not.toContain("DG(crit)");
+  });
+
+  it("keeps a heading with a lost symbol between two letters or digits (a word, not a bracket)", () => {
+    const heading = "Characterization of KyMnO2\u0001zH2O products";
+    const real = [pageOf(1, [["Introduction", { fontName: "head", height: 14 }], ...PROSE.map((t): Row => [t]), [heading, { fontName: "head", height: 14 }], ...PROSE.map((t): Row => [t])])];
+    expect(headingsOf(real)).toContain(heading);
+  });
+});

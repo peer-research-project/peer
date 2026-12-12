@@ -1730,6 +1730,36 @@ function unlabelledAbstractOf(
   return found.length === 1 ? found[0] : null;
 }
 
+/** A control character (U+0000-001F) with a neighbour that is not a letter or a digit: the glyph a font could not map. */
+const LOOSE_CONTROL = /(?:^|[^\p{L}\p{N}])[\u0000-\u001f]|[\u0000-\u001f](?:$|[^\p{L}\p{N}])/u;
+/** A fragment row of a stack ("kT", "RT RT"): at most this many characters, and no word of four letters. */
+const FRAGMENT_MAX = 10;
+const WORD_OF_FOUR = /\p{L}{4}/u;
+/** A fragment row belongs to the equation when it stands within this many of its own heights of a notation row. */
+const NOTATION_BAND = 2;
+/** A bracket or radical glyph is set at least this much larger than the body (24 pt against 10 in the one paper that shows it). */
+const NOTATION_SIZE_RATIO = 1.5;
+
+/**
+ * 1-B3-04 (G2): the rows an equation is made of that are not prose and not a heading: the big bracket and radical glyphs
+ * a font could not map (set at two or three times the body, so `headingOf` took "DG(crit)" in a bracket for a heading
+ * and a Contents entry), and the small fragment rows of the same stack ("kT", "RT RT") around them. A notation row holds
+ * a control character with a neighbour that is not a letter or a digit ("\u001d DG(crit)\u001e"); a control character
+ * between two letters or digits is a ligature or a lost symbol inside a word ("KyMnO2\u0001zH2O") and stays a heading.
+ * The fragments are rows of at most ten characters with no word of four letters, smaller than the body, on the same
+ * page within `NOTATION_BAND` heights of a notation row. They leave prose and headings; the equation, if it is numbered,
+ * is still found by `equationOf` from its own line.
+ */
+function notationRowsOf(lines: readonly PdfLine[], body: { size: number }): Set<PdfLine> {
+  const notation = lines.filter((line) => !line.block && line.size >= body.size * NOTATION_SIZE_RATIO && LOOSE_CONTROL.test(line.text) && !equationOf(line));
+  const out = new Set<PdfLine>(notation);
+  for (const line of lines) {
+    if (out.has(line) || line.block || line.size >= body.size || line.text.trim().length > FRAGMENT_MAX || WORD_OF_FOUR.test(line.text)) continue;
+    if (notation.some((n) => n.page === line.page && Math.abs(n.y - line.y) <= Math.max(n.size, line.size) * NOTATION_BAND)) out.add(line);
+  }
+  return out;
+}
+
 /** The cover's overhang stands more than this many pitches above the top of the column the first named part is in. */
 const OVERHANG_PITCHES = 1.5;
 /** A column break: the next line stands higher than the one before it by more than this many pitches. */
@@ -3474,7 +3504,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   const start = firstNamed > 0 ? firstNamed : firstNamed < 0 ? openingStart(lines, body, furniture, marginPrint) : 0;
   // 2-B7-04: the cover lines that stand at the head of the right column after the first named part are margin print too.
   const overhang = firstNamed > 0 && !scan ? coverOverhangOf(lines, firstNamed, body, furniture) : new Set<PdfLine>();
-  const isMarginPrint = (line: PdfLine): boolean => marginPrint(line) || overhang.has(line);
+  const notation = notationRowsOf(lines, body);
+  const isMarginPrint = (line: PdfLine): boolean => marginPrint(line) || overhang.has(line) || notation.has(line);
   const read = start > 0 ? lines.slice(start) : lines;
 
   const sections: OutlineSection[] = [];
