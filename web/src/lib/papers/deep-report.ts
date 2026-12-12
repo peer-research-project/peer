@@ -332,6 +332,19 @@ const QUOTED_ITEM = (what: string) => ({
   sectionId: "the `id` of the section the sentence is from",
 });
 
+/**
+ * M7: a PDF whose text is a scan's old OCR layer holds misreads ("devosit" for "deposit"). Evidence is held to the
+ * paper's own characters, so a model that "corrects" a misread quotes a sentence the paper does not contain and the
+ * claim is dropped. Told to copy exactly as printed, misreads included, it quotes what Peer can match. Only for those
+ * documents: for clean text the prompts are unchanged.
+ */
+export const OCR_COPY_RULE =
+  "The text comes from a scan read by old OCR software and may contain misread characters or words. Copy every quoted sentence exactly as it is printed in the supplied text, misreads included. Never correct, repair or modernise a word, even when it looks wrong.";
+
+function ocrRules(doc: ExtractedDocument): string[] {
+  return doc.textQuality?.ocrLayer ? [OCR_COPY_RULE] : [];
+}
+
 function buildPass1Prompt(paper: Paper, doc: ExtractedDocument): string {
   const sections = bodySections(doc);
   const assemble = (texts: string[]) =>
@@ -354,6 +367,7 @@ function buildPass1Prompt(paper: Paper, doc: ExtractedDocument): string {
         "Each item's `text` must be a verbatim sentence from the supplied sections.",
         "Each item's `sectionId` is the `id` of the section the sentence was copied from.",
         "Skip generic background sentences; only include sentences that show contribution, finding, method, or comparison.",
+        ...ocrRules(doc),
       ],
     });
   return fitTexts(sections.map((section) => section.text), assemble, (prompt) => prompt.length, PASS1_MAX_INPUT_CHARS);
@@ -448,7 +462,7 @@ function questionSections(doc: ExtractedDocument, questions: readonly string[]):
   return ordered;
 }
 
-function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: readonly string[]): string {
+function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: readonly string[], doc: ExtractedDocument): string {
   const fitted = fitTexts(
     sections.map((section) => section.text),
     (texts) => sections.map((section, i) => ({ ...section, text: texts[i] })),
@@ -472,6 +486,7 @@ function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: r
       "Return ONLY valid JSON.",
       "Each `text` is a verbatim sentence from the supplied sections; each `sectionId` is the `id` of the section it was copied from.",
       `At most ${MAX_RELEVANT_PER_QUESTION} sentences per question; an empty list is correct when no sentence bears on it.`,
+      ...ocrRules(doc),
     ],
   });
 }
@@ -542,7 +557,7 @@ async function runQuestionPass(args: {
     try {
       const raw = await provider.generateJsonText({
         systemPrompt: PASS1Q_SYSTEM,
-        userPrompt: buildQuestionPrompt(paper, questionSections(doc, sorted), sorted),
+        userPrompt: buildQuestionPrompt(paper, questionSections(doc, sorted), sorted, doc),
         maxTokens: 3000,
         tier: "small",
       });
@@ -800,6 +815,7 @@ function buildPass2Prompt(args: {
         ? ["`relationToYourWork.basedOn` is the reader's project text copied back."]
         : []),
       ...(asked ? questionRules : []),
+      ...ocrRules(doc),
     ],
   });
   // §1g.2: the body is cut to fit; the schema and the rules are appended

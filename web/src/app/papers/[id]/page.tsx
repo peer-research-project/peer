@@ -93,6 +93,7 @@ import {
 } from "@/components/reader/report-sections";
 import { ForYourQuestions } from "@/components/reader/for-your-questions";
 import { ModelRetry } from "@/components/reader/model-retry";
+import { ReadingQuality } from "@/components/reader/reading-quality";
 import { NextRow } from "@/components/reader/next-row";
 import { LoadingMat } from "@/components/reader/loading-mat";
 import { ReaderToast, useReaderToast } from "@/components/reader/reader-toast";
@@ -1552,6 +1553,7 @@ function Reader({
           />
         }
         details={
+          <>
           <DecisionBlock
             part="details"
             sentences={sentences}
@@ -1572,6 +1574,8 @@ function Reader({
                 if (paper.id.startsWith("upload:")) router.replace("/");
               }} /> : undefined}
           />
+          <ReadingQuality reading={reading} />
+          </>
         }
         // P11-16 follow-up: what the report is waiting on — the progress bar and its status line — stands in the left pane's fixed zone, directly
         // after the commands, so it stays on screen while a report generates; in one column it follows the details, as it always did.

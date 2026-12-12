@@ -214,6 +214,8 @@ export interface PaperReading {
   map?: ReadingMap;
   omitted: { block: ReadingBlock; reason: OmitReason }[];
   source: { label: ReadingSourceLabel; url: string } | null;
+  /** C1 (M7, E3): how well a PDF's text could be read; copied from the extractor and absent for a clean paper. */
+  textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
 }
 
 /** One section of the paper, as the extractor read it. */
@@ -934,6 +936,7 @@ export function buildReading(
     ...(map ? { map } : {}),
     omitted,
     source: pickSource(paper, fullText),
+    ...(doc?.textQuality ? { textQuality: doc.textQuality } : {}),
   };
 }
 
