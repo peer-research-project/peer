@@ -195,13 +195,24 @@ describe("R-BYOK-1 (2): 'could not finish' only when a model was asked and faile
   });
 
   it("(d, JSON path) the same empty report from the JSON fallback, with no abstract sent: no failure", async () => {
-    net.script = () => [mode("tier1"), { type: "error", message: "Peer could not finish the report stream." }];
+    // 2-B5-06: the stream broke BEFORE its mode event (it never got going), so the JSON ask is still made. After a
+    // mode event it is not (see the next test); this one used to send the mode event first.
+    net.script = () => [{ type: "error", message: "Peer could not finish the report stream." }];
     const state = await open(noAbstract, keyed);
     expect(net.jsonCalls).toHaveLength(1);
     // The stream broke and the request was asked again as JSON; that answer is what settles it, and
     // it is the honest empty report of an abstract-tier request with no abstract: nothing was asked.
     expect(state.report).toBeNull();
     expect(state.failed).toBe(false);
+  });
+
+  // 2-B5-06: once the mode event came, the server ran a model; a second full request would run it again, silently.
+  it("(d2) a stream that breaks after the mode event is a failure with its reason, and no second request", async () => {
+    net.script = () => [mode("tier2"), stage("reading", 35), { type: "error", message: "Peer could not finish the report stream.", reason: "timeout" }];
+    const state = await open(standalone, keyed);
+    expect(net.jsonCalls).toHaveLength(0);
+    expect(state.failed).toBe(true);
+    expect(state.failureReason).toBe("timeout");
   });
 
   it("(e) a real model failure — the abstract tier asked about an abstract and got the empty report — still fails", async () => {

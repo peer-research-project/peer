@@ -297,9 +297,11 @@ describe("useModelReport — the status line says what the page waits on, and cl
       await drawn(signal);
       yield { type: "error", message: "Peer could not finish the report stream." };
     };
-    // The error is asked again as JSON (the stub answers at once, with no model): the request ends when that answers.
-    const { opened, history } = await drive([waitFor("the JSON ask to answer", () => net.jsonAnswered >= 1)]);
+    // 2-B5-06: the error came after the mode event, so it is NOT asked again as JSON (that ran a second model);
+    // the request ends with the failure.
+    const { opened, history } = await drive([requestsEnded()]);
     opened.unmount();
+    expect(net.jsonCalls).toBe(0);
 
     expect(history.some((seen) => seen.stage !== null)).toBe(true);
     const last = history[history.length - 1];
@@ -461,13 +463,27 @@ describe("useModelReport — the status line says what the page waits on, and cl
     expect(last.failed).toBe(false);
   });
 
-  it("the stream breaks and the request is asked again as JSON: the line says so, and clears with the answer", async () => {
-    // The second ask is held until the page has drawn the line that says it is being made.
-    net.jsonPaced = true;
+  it("a stream cut after the mode event is not asked again: the failure shows with the stream's reason, once", async () => {
     net.script = async function* () {
       yield { type: "mode", aiMode: "tier2" };
       yield { type: "stage", stage: "writing", label: "Writing the report", pct: 75 };
       throw new Error("the connection was cut");
+    };
+    const { opened, history } = await drive([requestsEnded()]);
+    opened.unmount();
+    expect(net.jsonCalls).toBe(0);
+    const last = history[history.length - 1];
+    expect(last.failed).toBe(true);
+    expect(last.stage).toBeNull();
+  });
+
+  it("the stream breaks and the request is asked again as JSON: the line says so, and clears with the answer", async () => {
+    // The second ask is held until the page has drawn the line that says it is being made.
+    net.jsonPaced = true;
+    // 2-B5-06: the cut comes before the mode event (the stream never got going), the only case asked again as JSON.
+    net.script = async function* () {
+      throw new Error("the connection was cut");
+      yield { type: "mode", aiMode: "tier2" };
     };
     const { opened, history } = await drive([waitFor("the second ask to answer", () => net.jsonAnswered >= 1)]);
     opened.unmount();

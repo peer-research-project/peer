@@ -596,6 +596,8 @@ export function useModelReport({
         : { base: baseKey, label: REPORT_STATUS.starting, pct: null };
     const load = async () => {
       let modeSeen = false;
+      // 2-B5-06: what the server said when it broke the stream after the mode event.
+      let streamReason: ReportFailureReason | undefined;
       let asked = false;
       // R-BYOK-1 (2): the deep tier asks a model only once it holds the full text, which the
       // stream says with its `reading` stage; before it the route falls back to the abstract tier.
@@ -646,11 +648,17 @@ export function useModelReport({
             settle(event.report, modelAsked(asked, { abstract, fullTextRead }));
             continue;
           }
+          streamReason = event.reason;
           throw new Error(event.message);
         }
         if (!settled) throw new Error("Report stream ended before a report arrived.");
       } catch {
-        if (!settled && active()) await fetchJsonFallback();
+        if (settled || !active()) return;
+        // 2-B5-06: the JSON request is for a stream that never got going (a proxy that buffers it, a transport
+        // error before the mode event). Once the mode event came, the server has run a model on the reader's own
+        // key: asking again would run it twice, silently. Say what failed and leave the retry to the reader.
+        if (modeSeen) fail(streamReason ?? "stream_error");
+        else await fetchJsonFallback();
       }
     };
 
