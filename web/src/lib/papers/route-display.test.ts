@@ -5,7 +5,7 @@ import { buildReading } from "./reading";
 import type { ExtractedDocument } from "./html-text";
 import type { FullTextResult } from "./full-text";
 import { routeByQuestions, routeScoresOf, specificTerms, type RouteResult } from "./reading-map";
-import { coreTermsOf, gateRoute } from "./route-display";
+import { coreTermsOf, gateRoute, routeAbsence } from "./route-display";
 import type { Paper } from "@/types";
 
 // 2-B6-03: the display-only core-term rule. A row may show strongest or relevant only if it holds a core term of the question
@@ -112,6 +112,11 @@ describe("the page's wiring of the gate (2-B6-03)", () => {
     expect(page).not.toContain("routeTermScope(drawnRoute)");
     expect(page).toContain("withPartitionMarks(drawnRoute,");
   });
+
+  it("2-B6-05: the Contents is handed the absence of the Tier 0 route's words", () => {
+    expect(page).toContain("const absence = useMemo(() => routeAbsence(tier0Route), [tier0Route]);");
+    expect(page).toMatch(/<ReadingMapView [^>]*absence=\{absence\}/);
+  });
 });
 
 describe("the strongest tier is the best row and its near-ties (2-B6-02)", () => {
@@ -187,5 +192,40 @@ describe("a row clearly below the best is relevant, not strongest (2-B6-02)", ()
     expect(gated.byQuestion[0].sections[at("1 Alpha")].tier).toBe("strong");
     expect(route2.byQuestion[0].sections[at("2 Beta")].tier).toBe("strong");
     expect(gated.byQuestion[0].sections[at("2 Beta")].tier).toBe("medium");
+  });
+});
+
+describe("the nothing-matches line (2-B6-05)", () => {
+  it("names the question's words the paper never uses and counts those it does", () => {
+    const q = "how is this related to my lco molten salt plating problem";
+    const route = routeByQuestions(reading.map!, reading.body, [q]);
+    const [line] = routeAbsence(route);
+    expect(line.absent).toEqual(expect.arrayContaining(["lco", "molten"]));
+    expect(line.found.map((hit) => hit.term)).toEqual(expect.arrayContaining(["problem"]));
+    expect(line.found.find((hit) => hit.term === "problem")!.count).toBeGreaterThan(0);
+    expect(line.multiple).toBe(false);
+    expect(line.coreAllAbsent).toBe(true);
+  });
+
+  it("with every core term absent nothing shows as strongest or relevant (only 'less relevant' word matches stay)", () => {
+    const route = routeByQuestions(reading.map!, reading.body, ["how is this related to my lco molten salt plating problem"]);
+    const gated = gateRoute(route, reading.map)!;
+    const tiers = Object.values(gated.byQuestion[0].sections).map((section) => section.tier);
+    expect(tiers.some((tier) => tier === "strong" || tier === "medium")).toBe(false);
+  });
+
+  it("says nothing when every term of the question is in the paper, or when the question is vague or the gist", () => {
+    expect(routeAbsence(routeByQuestions(reading.map!, reading.body, ["NiO film plate substrate"]))).toEqual([]);
+    expect(routeAbsence(routeByQuestions(reading.map!, reading.body, ["what"]))).toEqual([]);
+    expect(routeAbsence(undefined)).toEqual([]);
+  });
+
+  it("numbers the line only when more than one question is routed", () => {
+    const route = routeByQuestions(reading.map!, reading.body, ["lco molten salt problem", "NiO film plate zirconia"]);
+    const lines = routeAbsence(route);
+    expect(lines.map((line) => line.number)).toEqual([1, 2]);
+    expect(lines.every((line) => line.multiple)).toBe(true);
+    expect(lines[1].absent).toEqual(["zirconia"]);
+    expect(lines[1].coreAllAbsent).toBe(false);
   });
 });

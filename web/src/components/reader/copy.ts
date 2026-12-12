@@ -245,6 +245,11 @@ export const ROUTE = {
   vague: "Ask something more specific and Peer can point you to the right sections.",
   /** 2-B6-01: a row a verified answer of the model's report names — the quote under it is the paper's own, checked word for word. */
   answers: "Answers your question",
+  /** 2-B6-05: one line per question, above the Contents, naming the question's words the paper never uses (`number` is shown only with
+   *  more than one question), and — after it — the ones it does, so a reader sees at once that nothing here is a match for them. */
+  notFound: (terms: readonly string[], number?: number) => `${number ? `Q${number}: ` : ""}Not found anywhere in this paper: ${terms.join(", ")}`,
+  foundInstead: (hits: ReadonlyArray<{ term: string; count: number }>) =>
+    `Found: ${hits.slice(0, 5).map((hit) => `${hit.term} ×${hit.count}`).join(", ")} (word matches only)`,
   /** 2-B6-02: a row Tier 0 lit by the reader's own words says so — a word match is a hint, never a checked answer. The short form is in the
    *  row, the full sentence its tooltip. */
   keyword: "keyword match",

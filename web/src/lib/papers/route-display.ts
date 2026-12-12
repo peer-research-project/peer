@@ -52,6 +52,63 @@ function holdsEnough(hits: ReadonlyArray<{ term: string }>, core: ReadonlySet<st
   return new Set(hits.map((hit) => hit.term)).size >= 2;
 }
 
+/** 2-B6-05: what one question's words did in the whole paper. */
+export interface QuestionAbsence {
+  /** 1-based question number, as the Contents names it ("Q1"). */
+  number: number;
+  /** More than one question is routed: the line names its number. */
+  multiple: boolean;
+  question: string;
+  /** The question's terms no section of the paper holds, as the reader typed them. */
+  absent: string[];
+  /** The terms the paper does hold, with how often in all, most first (as typed). */
+  found: { term: string; count: number }[];
+  /** The question has a core term and none of them is in the paper: nothing is lit for it (`gateRoute`). */
+  coreAllAbsent: boolean;
+}
+
+/** `term` (a lower-cased token) as the reader typed it in `question`. */
+function typedAs(term: string, question: string): string {
+  return question.replace(/[^\p{L}\p{N}\s-]/gu, " ").split(/\s+/).find((word) => word.toLowerCase() === term) ?? term;
+}
+
+/**
+ * 2-B6-05: for each routed question, which of its terms the paper does not hold anywhere, and which it does. Read from the Tier 0 route
+ * (`hits` of the leaf rows — a group row repeats its children's, so it is not counted). Only questions with at least one absent term are
+ * listed. The route's counts are word counts, never an answer: the line says where the words are not, nothing about whether the paper
+ * could answer.
+ */
+export function routeAbsence(route: RouteResult | undefined): QuestionAbsence[] {
+  if (!route) return [];
+  const out: QuestionAbsence[] = [];
+  const multiple = route.byQuestion.filter((entry) => !entry.vague && entry.question !== GIST_QUESTION).length > 1;
+  route.byQuestion.forEach((entry, index) => {
+    if (entry.vague || entry.question === GIST_QUESTION) return;
+    const terms = specificTerms(entry.question);
+    const totals = new Map<string, number>();
+    for (const section of Object.values(entry.sections)) {
+      if (section.group) continue;
+      for (const hit of section.hits) totals.set(hit.term, (totals.get(hit.term) ?? 0) + hit.count);
+    }
+    const absent = terms.filter((term) => !totals.has(term));
+    if (absent.length === 0) return;
+    const core = coreTermsOf(entry.question);
+    const coreTerms = terms.filter((term) => core.has(term.toLowerCase()));
+    out.push({
+      number: index + 1,
+      multiple,
+      question: entry.question,
+      absent: absent.map((term) => typedAs(term, entry.question)),
+      found: terms
+        .filter((term) => totals.has(term))
+        .map((term) => ({ term: typedAs(term, entry.question), count: totals.get(term)! }))
+        .sort((a, b) => b.count - a.count),
+      coreAllAbsent: coreTerms.length > 0 && coreTerms.every((term) => absent.includes(term)),
+    });
+  });
+  return out;
+}
+
 const LIT: ReadonlySet<RouteTier> = new Set(["strong", "medium"]);
 const ORDER: Readonly<Record<RouteTier, number>> = { none: 0, faint: 1, medium: 2, strong: 3 };
 

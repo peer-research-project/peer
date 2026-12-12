@@ -105,6 +105,7 @@ import {
 } from "@/lib/papers/reading-map";
 import type { ParagraphGuide } from "@/lib/papers/paragraph-guide";
 import { partOf } from "@/lib/papers/reading-partition";
+import type { QuestionAbsence } from "@/lib/papers/route-display";
 import { MAP, PEERS_READING, ROUTE } from "./copy";
 import { followSectionLink } from "./evidence-quote";
 import { MathText } from "./math";
@@ -382,11 +383,14 @@ export function ReadingMapView({
   gists,
   source,
   reveal,
+  absence,
 }: {
   map: ReadingMap;
   /** The reader's questions routed through the paper (`readingRoute`), with
    *  the report's Tier 2 marks merged over them once there is one. */
   route?: DrawRoute;
+  /** 2-B6-05: each question's words the paper never uses (`routeAbsence`), one line above the Contents. Absent: no line. */
+  absence?: readonly QuestionAbsence[];
   /** Rows whose paragraph lines start open, by position (tests; the page opens none of several rows). Absent: a map
    *  of one row starts open, a map of several closed. */
   openRows?: readonly number[];
@@ -528,6 +532,17 @@ export function ReadingMapView({
           {shownOnPhone ? MAP.hide : MAP.show}
         </button>
       </p>
+      {/* 2-B6-05: the question's own words the paper never uses, once per question, above the rows they would have lit. */}
+      {absence && absence.length > 0 && (
+        <div data-map-absent="" className="annotation mt-2 space-y-1 text-text-faint wrap-anywhere">
+          {absence.map((entry) => (
+            <p key={entry.number}>
+              {ROUTE.notFound(entry.absent, entry.multiple ? entry.number : undefined)}
+              {entry.found.length > 0 ? `. ${ROUTE.foundInstead(entry.found)}` : ""}
+            </p>
+          ))}
+        </div>
+      )}
       <div className={shownOnPhone ? undefined : "hidden sm:block"}>
         <ol data-map-list="" className="mt-2 space-y-1">
           {map.sections.map((row, k) => {

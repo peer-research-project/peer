@@ -8,6 +8,7 @@ import { routeByQuestions } from "@/lib/papers/reading-map";
 import type { QuestionAnswers } from "@/lib/papers/report";
 import type { Paper } from "@/types";
 import { ROUTE } from "./copy";
+import { routeAbsence } from "@/lib/papers/route-display";
 import { mergeQuestionRoute, paragraphAnchor, questionRouteOverlay, quoteParagraph, sectionMark } from "./paper-body";
 import { ReadingMapView, clampQuote } from "./reading-map";
 
@@ -123,5 +124,19 @@ describe("2-B6-02: keyword hints say what they are", () => {
     const resultsRow = answer.slice(from, answer.indexOf("</li>", from));
     expect(resultsRow).toContain(ROUTE.answers);
     expect(resultsRow).not.toContain(ROUTE.keywordFull);
+  });
+});
+
+describe("2-B6-05: the nothing-matches line above the Contents", () => {
+  it("is one line per question with the words the paper never uses, and none when every word is there", () => {
+    const offTopic = routeByQuestions(reading.map!, reading.body, ["how is zirconia related to quillwort oxide"]);
+    const html = renderToStaticMarkup(createElement(ReadingMapView, { map: reading.map!, route: offTopic, absence: routeAbsence(offTopic) }));
+    expect(html).toContain("data-map-absent");
+    expect(html).toContain(ROUTE.notFound(["zirconia"]));
+    expect(html).toContain("Not found anywhere in this paper: zirconia");
+    expect(html).toContain("Found: ");
+    const there = renderToStaticMarkup(createElement(ReadingMapView, { map: reading.map!, route: tier0, absence: routeAbsence(tier0) }));
+    expect(there).not.toContain("data-map-absent");
+    expect(renderToStaticMarkup(createElement(ReadingMapView, { map: reading.map!, route: offTopic }))).not.toContain("data-map-absent");
   });
 });
