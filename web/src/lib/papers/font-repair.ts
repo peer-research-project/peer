@@ -557,7 +557,19 @@ export class FontRepair {
     if (char === null) return this.mark();
     this.privateUse.set(key, char);
     this.privateChars.add(char);
+    // Taken: the next code is handed out below it even when the size-based start would land here again.
+    used.add(char);
     return char;
+  }
+
+  /**
+   * Ruling 16: a control character in a PDF item's text. Between letters and one of the codes a typesetter's font
+   * sets its ligatures at, it becomes a private-use code of its own (per font and code), so the ligature learner
+   * lets the paper's own words vote which ligature it is; what the vote does not settle is swept to the marker later.
+   * Anything else is a glyph pdf.js could not name, and is the marker now. Never deleted.
+   */
+  controlGlyph(fontName: string, code: number, ligature: boolean, used: Set<string>): string {
+    return ligature ? this.privateCode(`control\t${fontName}`, code, used) : this.mark();
   }
 }
 
