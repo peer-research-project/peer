@@ -40,7 +40,7 @@ describe("a PDF equation with a picture", () => {
 
   it.each([
     ["a control character", "J = A\u001d exp"],
-    ["the unreadable marker", "J = A \u27e6?\u27e7 exp"],
+    ["the unreadable marker", "J = A \uFFFD exp"],
     ["a replacement character", "J = \ufffd"],
   ])("hides a text with %s: it is not offered, even collapsed", (_n, text) => {
     const html = view({ ...picture, text });
@@ -51,7 +51,7 @@ describe("a PDF equation with a picture", () => {
   });
 
   it("says 'picture not available' when the picture does not load, and never shows the garbled text as the equation", () => {
-    const html = view({ ...picture, text: "J = A\u001d exp \u27e6?\u27e7" }, true);
+    const html = view({ ...picture, text: "J = A\u001d exp \uFFFD" }, true);
     expect(html).toContain("Equation (3), page 4: picture not available");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("Copy image");
