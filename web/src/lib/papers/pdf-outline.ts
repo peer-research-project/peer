@@ -2319,6 +2319,38 @@ const QUOTED_KEY = /['"][\w .-]+['"]\s*:/;
  * letters are not counted (`GLYPH_LEAD`, the strip the part names use). Not applied to the second line of a
  * heading ("... via reversed ion" / "exchange"): `buildOutline` asks `wrapsHeading` first.
  */
+/** E2 / 1-B2-06: a small-caps heading is set at no less than this share of the body's size. */
+const SMALL_CAPS_HEADING_RATIO = 0.75;
+/** ... and has at least this many letters. */
+const SMALL_CAPS_MIN_LETTERS = 6;
+/** ... and stands this many leadings from the line above and the line below (on its page). */
+const SMALL_CAPS_ALONE = 1.3;
+
+/**
+ * E2 (1-B2-06), scans only: a heading set in small capitals ("ABSTRACT", "THEORY OF ELECTROCRYSTALLIZATION",
+ * "CONCLUSIONS", "REFERENCES") is set at the size of the abstract, under the body, so it never reached the size rule. On
+ * a scan (where the face says nothing, `readAsScan`) it is read by what it is: a line of capitals only, six letters or
+ * more, opening with a capital, no punctuation at its end, at 0.75 of the body or more, mostly letters (a table's
+ * figures are not), and standing alone: more than 1.3 leadings from the line before and from the line after it on its
+ * page (a table label sits among rows, a running head hangs from the top edge with no line above and the furniture
+ * rules took it already). Returns the heading's text or null. `before` and `after` are the lines either side of it in
+ * reading order.
+ */
+function smallCapsHeadingOf(line: PdfLine, before: PdfLine | undefined, after: PdfLine | undefined, body: { size: number }, pitch: number): string | null {
+  const text = line.text.trim().replace(/\s+/g, " ");
+  if (text.length > HEADING_MAX || pitch <= 0 || line.size < body.size * SMALL_CAPS_HEADING_RATIO) return null;
+  if (/\p{Ll}/u.test(text) || !/^\p{Lu}/u.test(text) || /[.,;:!?]$/.test(text)) return null;
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  if (letters < SMALL_CAPS_MIN_LETTERS || letters < text.replace(/\s/g, "").length * 0.8) return null;
+  // Letter-spaced capitals ("T A B L E I", "A B S T R A C T") are an OCR reading of a spaced label as often as of a heading, and a
+  // quote inside a word ("F'IGUREI") is a misread caption: neither is taken.
+  if (text.split(" ").filter((word) => word.length === 1).length * 2 > text.split(" ").length || /\p{L}['\u2019\u2018`]\p{L}/u.test(text)) return null;
+  // A heading is followed by prose, in the same column and on its page; a table's title is followed by its rows.
+  if (!after || after.page !== line.page || !/\p{Ll}{3}/u.test(after.text)) return null;
+  const alone = (other: PdfLine | undefined) => !other || other.page !== line.page || Math.abs(other.y - line.y) > pitch * SMALL_CAPS_ALONE;
+  return alone(before) && alone(after) ? text : null;
+}
+
 const opensLowercase = (text: string): boolean => /^\p{Ll}/u.test(text.replace(GLYPH_LEAD, ""));
 
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
@@ -3575,8 +3607,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // A first page opens with names, affiliations and a preprint stamp — set
   // in their own sizes, so every one of them reads as a heading. The paper
   // starts at its first named part; anything above that is the cover.
-  const firstNamed = lines.findIndex((line) => {
-    const head = headingOf(line, body);
+  const scanPitch = scan ? linePitch(drawn) : 0;
+  const firstNamed = lines.findIndex((line, i) => {
+    const head = headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, lines[i - 1], lines[i + 1], body, scanPitch) : null);
     return head !== null && FRONT_MATTER_END.has(canonicalizeHeading(head));
   });
   const marginPrint = marginPrintOf(lines, body, furniture, scan);
@@ -3704,7 +3737,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       if (full.length > 0) figureCaptions.push({ ...caption, caption: full });
       continue;
     }
-    let next = headingOf(line, body);
+    let next = headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
     if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // A long, ordinary-size line in an alternate font immediately following
     // prose is usually a continuation with inline emphasis, not a heading.

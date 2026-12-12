@@ -320,3 +320,41 @@ describe("1-B3-04 notation rows are not headings", () => {
     expect(headingsOf(real)).toContain(heading);
   });
 });
+
+describe("E2 / 1-B2-06 small-capital headings on a scan", () => {
+  // Capitals only, a little under the body, alone between two paragraphs, with prose under it; page-local font ids so the
+  // paper reads as a scan (item 1's gate).
+  const pageWith = (n: number, scan: boolean, extra: Row[] = []): PdfPageText => {
+    const font = scan ? `page-${n}-font` : "shared-font";
+    const body = (rows: string[]): Row[] => rows.map((t): Row => [t, { fontName: font, height: 11 }]);
+    const rows: Row[] = [
+      ...body(PROSE),
+      ["THEORY OF GROWTH", { fontName: font, height: 9, y: 780 - PROSE.length * 12 - 14 }],
+      ...body(PROSE).map(([t, at], i): Row => [t, { ...at, y: 780 - PROSE.length * 12 - 14 - 20 - i * 12 }]),
+      ...extra,
+    ];
+    return { page: n, items: rows.map(([t, at], i) => item(t, { y: 780 - i * 12, ...at })) };
+  };
+  const pages = (scan: boolean) => [1, 2, 3, 4].map((n) => pageWith(n, scan));
+
+  it("takes a line of capitals standing alone above prose as a heading, on a scan", () => {
+    expect(headingsOf(pages(true))).toContain("THEORY OF GROWTH");
+  });
+
+  it("leaves a born-digital paper as it was (the gate is the scan reading)", () => {
+    expect(headingsOf(pages(false))).not.toContain("THEORY OF GROWTH");
+  });
+
+  it("does not take letter-spaced capitals, a caption with a quote in a word, or a title with no prose under it", () => {
+    const noise = (text: string, top: number): PdfPageText => ({
+      page: 5,
+      items: [item(text, { fontName: "page-5-font", height: 9, y: top }), ...PROSE.map((t, i) => item(t, { fontName: "page-5-font", height: 11, y: top - 100 - i * 12 }))],
+    });
+    for (const text of ["T A B L E II", "F'IGURE ONE", "HARDNESS AND WEAR"]) {
+      const last = noise(text, 600);
+      // the third check: nothing but a row of figures under the title
+      const rows = text === "HARDNESS AND WEAR" ? { ...last, items: [last.items[0], item("1 2 3 4 5 6 7", { fontName: "page-5-font", height: 9, y: 590 })] } : last;
+      expect(headingsOf([...pages(true), rows])).not.toContain(text);
+    }
+  });
+});
