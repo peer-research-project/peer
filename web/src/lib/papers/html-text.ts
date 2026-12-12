@@ -35,6 +35,9 @@ export interface ExtractedSection {
    * the heading's number gives.
    */
   level?: 1 | 2;
+  /** PDFs only (2-B5-05): the heading is the outline's own, not the paper's: the cover held a summary the paper never
+   *  labelled, and the outline promoted it to an "Abstract" section. Absent otherwise. */
+  unlabeled?: true;
 }
 
 /** A section as an extractor builds it, before it has its place in the

@@ -215,3 +215,35 @@ describe("2-B7-06 the opening page's column-tail footnote block", () => {
     expect(text(pages(true))).toContain("contributing editor");
   });
 });
+
+describe("2-B5-05 an unlabelled abstract ahead of a labelled Introduction", () => {
+  const SUMMARY = [
+    "Cathode films were prepared by a simple dip method. The films were dried in air and then heated for an hour.",
+    "The heated films showed a smooth surface and a thin even layer. Their capacity held steady over the series of runs.",
+    "A second set of films, made with a thicker coat, behaved in much the same way across the whole test.",
+  ];
+  const cover = (summaryLines: string[], second = false): PdfPageText[] => {
+    const rows: PdfTextItem[] = [
+      item("Invented Films for Cells", { y: 780, height: 14, fontName: "title" }),
+      item("Jane Invented, Joe Sample", { y: 750, height: 10, fontName: "au" }),
+      item("Department of Invented Science, Elmstead", { y: 738, height: 10, fontName: "au" }),
+      ...summaryLines.map((t, i) => item(t, { y: 700 - i * 11, height: 9, fontName: "sum" })),
+      ...(second ? SUMMARY.map((t, i) => item(t.replace("Cathode", "Anode"), { y: 640 - i * 11, height: 8, fontName: "kw" })) : []),
+      item("Introduction", { y: 600, height: 11, fontName: "title" }),
+      ...[...PROSE, ...PROSE].map((t, i) => item(t, { y: 580 - i * 12, height: 9, fontName: "body" })),
+    ];
+    return [{ page: 1, items: rows }, { page: 2, items: [...PROSE, ...PROSE].map((t, i) => item(t, { y: 700 - i * 12, height: 9, fontName: "body" })) }];
+  };
+
+  it("promotes the one long block of the cover to an Abstract section, flagged unlabelled", () => {
+    const sections = buildOutline(cover(SUMMARY)).sections ?? [];
+    expect(sections[0]).toMatchObject({ heading: "Abstract", canonical: "abstract", unlabeled: true });
+    expect(sections[0].text).toContain("dip method");
+    expect(sections[1].heading).toBe("Introduction");
+  });
+
+  it("promotes nothing from a block that is too short, and nothing when two blocks qualify", () => {
+    expect((buildOutline(cover(SUMMARY.slice(0, 1))).sections ?? [])[0].heading).toBe("Introduction");
+    expect((buildOutline(cover(SUMMARY, true)).sections ?? [])[0].heading).toBe("Introduction");
+  });
+});

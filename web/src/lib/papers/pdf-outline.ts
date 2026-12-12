@@ -90,6 +90,9 @@ export interface OutlineSection {
   canonical?: string;
   page?: number;
   text?: string;
+  /** 2-B5-05 (G2): the heading ("Abstract") is the outline's, not the paper's: the cover held a summary the paper never
+   *  labelled, and the outline promoted it. Absent otherwise. */
+  unlabeled?: true;
   /** P12-75: 1 for the heading of a part that holds only sub-headings and has no number ("Methods", then at once its first
    *  sub-heading: a row with no words); 2 for a sub-heading set smaller than it, which took its bucket. Absent otherwise. */
   level?: 1 | 2;
@@ -1574,6 +1577,73 @@ function columnTailOf(lines: PdfLine[], body: { size: number; font: string }, fu
     i = j;
   }
   return tail;
+}
+
+/** A summary is at least this many characters. */
+const ABSTRACT_MIN_CHARS = 250;
+/** A line of a summary stands within this many pitches of the one above it. */
+const ABSTRACT_GAP_PITCHES = 1.8;
+/** Words that make a cover block a note, not a summary. */
+const COVER_NOTE = /\b(?:received|accepted|revised|available online|e-?mail|corresponding|copyright|doi)\b|[@©]/i;
+
+/**
+ * A summary is prose: it opens with a capital (not mid-sentence, like a block that continues an earlier one) and runs
+ * over at least two sentences. A block of affiliations is a list of places with commas, one period at its end.
+ */
+function isSummaryShape(text: string): boolean {
+  const opening = text.replace(GLYPH_LEAD, "");
+  if (!/^[\p{Lu}\d]/u.test(opening)) return false;
+  return (text.match(/\p{Ll}{2}\.\s+\p{Lu}/gu) ?? []).length >= 2;
+}
+
+/**
+ * 2-B5-05 (G2): an unlabelled abstract. The cover is cut at the first named part, and a paper whose summary is not
+ * headed "Abstract" but whose Introduction is ("I. Introduction") lost its summary with the cover: no abstract for the
+ * reading page ("could not retrieve an abstract") and none for the short report. When the cut ends at a labelled
+ * Introduction, ONE block of the cover is the abstract: consecutive lines in one face and size, one column, at least 250
+ * characters, in a face other than the line printed just before it (the author and affiliation lines), holding no date,
+ * e-mail or copyright wording. Two such blocks, or none, and the cut stays: a summary invented from the wrong block is
+ * worse than none (ruling 3).
+ */
+function unlabelledAbstractOf(
+  lines: PdfLine[],
+  named: number,
+  body: { size: number; font: string },
+  furniture: Set<string>,
+  isMarginPrint: (line: PdfLine) => boolean,
+): PdfLine[] | null {
+  const head = headingOf(lines[named], body);
+  if (head === null || canonicalizeHeading(head) !== "introduction") return null;
+  const pitch = linePitch(lines) || body.size * 1.2;
+  const cover = lines.slice(0, named).filter((line) => !line.block && !isFurniture(line, furniture) && !isMarginPrint(line));
+  const runs: PdfLine[][] = [];
+  for (const line of cover) {
+    const run = runs.at(-1);
+    const last = run?.at(-1);
+    const joins =
+      run !== undefined &&
+      last !== undefined &&
+      last.page === line.page &&
+      last.font === line.font &&
+      Math.abs(last.size - line.size) <= 0.3 &&
+      last.y - line.y > 0 &&
+      last.y - line.y <= pitch * ABSTRACT_GAP_PITCHES &&
+      Math.abs(last.x - line.x) <= line.size * 3;
+    if (joins) run.push(line);
+    else runs.push([line]);
+  }
+  const chars = (run: PdfLine[]) => run.reduce((n, l) => n + l.text.trim().length + 1, 0);
+  const found = runs.filter((run, index) => {
+    const before = runs[index - 1]?.at(-1);
+    return (
+      chars(run) >= ABSTRACT_MIN_CHARS &&
+      run[0].size < body.size * HEADING_SIZE_RATIO &&
+      (before === undefined || before.font !== run[0].font) &&
+      !run.some((line) => COVER_NOTE.test(line.text)) &&
+      isSummaryShape(run.map((line) => line.text.trim()).join(" "))
+    );
+  });
+  return found.length === 1 ? found[0] : null;
 }
 
 /** The cover's overhang stands more than this many pitches above the top of the column the first named part is in. */
@@ -3508,6 +3578,12 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     held.push(line);
   }
   flush();
+  // 2-B5-05: the cover's one unlabelled summary, ahead of the Introduction that ended the cover.
+  const summary = firstNamed > 0 ? unlabelledAbstractOf(lines, firstNamed, body, furniture, isMarginPrint) : null;
+  if (summary !== null) {
+    const text = joinProse(summary, { vocab });
+    if (text.trim().length > 0) sections.unshift({ heading: "Abstract", canonical: "abstract", page: summary[0].page, text, unlabeled: true });
+  }
 
   const kept = dropStrayHeadings(sections);
   return {

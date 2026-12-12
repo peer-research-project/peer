@@ -314,6 +314,8 @@ function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false)
         ...(typeof section.page === "number" ? { page: section.page } : {}),
         // P12-75: a part's heading that holds only sub-headings, and its sub-headings, keep the depth the outline gave.
         ...(section.level === 1 || section.level === 2 ? { level: section.level } : {}),
+        // 2-B5-05: a summary the paper never labelled, promoted to the "Abstract" section by the outline.
+        ...(section.unlabeled === true ? { unlabeled: true as const } : {}),
       })),
     ),
   );
