@@ -240,7 +240,12 @@ function normalizeChemistryAndOperators(text: string): string {
 
 function cleanText(text: string | null | undefined | number, keepDashes: boolean): string {
   if (text == null || text === "") return "";
-  const str = typeof text === "string" ? text : String(text);
+  // 1-B1-03: control characters (a PDF's big-bracket pieces, NULs, escapes) are never text and draw as boxes.
+  // Removed, not replaced by a space, so a bracket piece beside a letter cannot split the word. Tab and newline stay.
+  const str = (typeof text === "string" ? text : String(text)).replace(
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g,
+    "",
+  );
   return normalizeChemistryAndOperators(
     normalizeUnicodeSymbols(
       normalizeLatex(stripHtmlTags(decodeHtmlEntities(stripHtmlTags(repairCommonMojibake(str))))),
