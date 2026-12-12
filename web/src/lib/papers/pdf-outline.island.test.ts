@@ -50,7 +50,9 @@ const read = (items: PdfTextItem[]) => buildOutline([{ page: 1, items }]);
 // pdf-outline.g2.test.ts).
 const plainEquations = (equations: readonly object[] | undefined) =>
   (equations ?? []).map((eq) => {
-    const { page: _page, box: _box, ...rest } = eq as { page?: number; box?: unknown };
+    const rest: Record<string, unknown> = { ...eq };
+    delete rest.page;
+    delete rest.box;
     return rest;
   });
 const equationsOf = (runs: PdfTextItem[], after?: PdfTextItem[]) => plainEquations(read(page(runs, after)).equations);
