@@ -2490,6 +2490,33 @@ function smallCapsHeadingOf(line: PdfLine, before: PdfLine | undefined, after: P
   return alone(before) && alone(after) ? text : null;
 }
 
+/** H-1 (round 4): a word no title ends on ("... as the science and"): a clause that went on to the next line. */
+const FRAGMENT_END = /(?:^|\s)(?:and|or|the|of|to|in|on|for|with|by|as|at|is|are|was|were|that|which|but|if|it|its|this|these|have|has|be|can|will)$/i;
+/** ... a finite verb, in a row of six words or more: a sentence, not a title. */
+const FINITE_VERB = /(?:^|\s)(?:is|are|was|were|will|would|should|shall|may|might|can|could|must|has|have|had|does|do|did)(?:\s|$)/i;
+/** ... an OCR reading of a figure's label: a slash inside a word ("I/Copper") or a lone capital other than A between words ("Medium I tigh"). */
+const OCR_JUNK_TOKEN = /(?:^|\s)\p{L}\/\p{L}|\s[B-Z](?=\s)/u;
+
+/**
+ * H-1 (round 4), scans only: a row that reads as a piece of a sentence is never a heading, whatever face the OCR gave it.
+ * A scan's page one sets the opening paragraph in a larger face than the abstract above it, so the first line of every
+ * paragraph looked set apart. Refused: a row that ends on a word no title ends on; a row of six words or more with a
+ * finite verb in it; a row that is the indented first line of the paragraph directly under it; an OCR label of a figure
+ * ("Medium I tigh", "I/Copper") with a line within 1.3 leadings above or below it.
+ */
+function readsAsFragment(line: PdfLine, text: string, before: PdfLine | undefined, after: PdfLine | undefined, pitch: number, body: { size: number }): boolean {
+  const t = text.trim().replace(/\s+/g, " ");
+  // A row of capitals only is a title (a wrapped one may end on "OF"), never a sentence.
+  const sentenceShaped = /\p{Ll}/u.test(t);
+  if (sentenceShaped && FRAGMENT_END.test(t)) return true;
+  if (sentenceShaped && t.split(" ").length >= 6 && !/\?$/.test(t) && FINITE_VERB.test(t)) return true;
+  const near = (other: PdfLine | undefined) => !!other && other.page === line.page && Math.abs(other.y - line.y) <= pitch * 1.3;
+  // A first line is a full line (45 characters or more); a short centred heading over tight text is not one.
+  if (t.length >= 45 && near(after) && after!.x < line.x - body.size * 0.5 && after!.text.trim().length >= 30) return true;
+  if (OCR_JUNK_TOKEN.test(t) && (near(before) || near(after))) return true;
+  return false;
+}
+
 const opensLowercase = (text: string): boolean => /^\p{Ll}/u.test(text.replace(GLYPH_LEAD, ""));
 
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
@@ -3908,6 +3935,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     }
     let next = headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
     if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
+    // H-1 (round 4): on a scan, a row that reads as a piece of a sentence is prose, not a heading.
+    if (next && scan && !sectionNumberOf(next) && readsAsFragment(line, next, read[i - 1], read[i + 1], pitch, body) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // A long, ordinary-size line in an alternate font immediately following
     // prose is usually a continuation with inline emphasis, not a heading.
     const previousProse = held.at(-1);

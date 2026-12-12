@@ -358,3 +358,21 @@ describe("E2 / 1-B2-06 small-capital headings on a scan", () => {
     }
   });
 });
+
+describe("H-1 (round 4) a row that reads as a piece of a sentence is not a heading on a scan", () => {
+  // A scan (page-local font ids) whose page 2 opens with one extra row in another face, set 0.6 of a leading above the prose.
+  const scanWith = (row: string, gap = 30): PdfPageText[] =>
+    [1, 2, 3, 4].map((n) => {
+      const base = pageOf(n, [...PROSE, ...PROSE].map((t): Row => [t, { fontName: `page-${n}-font` }]), 700);
+      return n === 2 ? { ...base, items: [item(row, { fontName: "page-2-italic", y: 700 + gap }), ...base.items] } : base;
+    });
+  it("refuses a row that ends mid-sentence, or a long row with a finite verb", () => {
+    expect(headingsOf(scanWith("Electrocrystallization will be considered in this paper as the science and"))).not.toContain("Electrocrystallization will be considered in this paper as the science and");
+    expect(headingsOf(scanWith("Zinc alloys were also studied for high current density plating"))).not.toContain("Zinc alloys were also studied for high current density plating");
+  });
+  it("refuses an OCR label of a figure squeezed between rows, and keeps a real heading and a capitals row ending on OF", () => {
+    expect(headingsOf(scanWith("Medium I tigh", 8))).not.toContain("Medium I tigh");
+    expect(headingsOf(scanWith("Crystal growth"))).toContain("Crystal growth");
+    expect(headingsOf(scanWith("THE PROPERTIES OF"))).toContain("THE PROPERTIES OF");
+  });
+});
