@@ -5,7 +5,15 @@
 /** One run of text: the words, x, y measured from the TOP of an A4 page (the
  *  way the old PyMuPDF fixtures placed them), the size, and whether it is set
  *  in the bold face. */
-export type Run = [text: string, x: number, top: number, size: number, bold?: boolean];
+export type Run = [
+  text: string,
+  x: number,
+  top: number,
+  size: number,
+  bold?: boolean,
+  /** Optional text-matrix cells [a, b, c, d] (default [1, 0, 0, 1]): c is a shear (synthesized italic), b a rotation. */
+  matrix?: [a: number, b: number, c: number, d: number],
+];
 
 /**
  * A real, minimal PDF — one text layer, base-14 Helvetica — built in the test
@@ -23,7 +31,11 @@ export function minimalPdf(pages: Run[][], options: { infoTitle?: string } = {})
   const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
   for (const runs of pages) {
     const stream = runs
-      .map(([text, x, top, size, bold]) => `BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${842 - top} Td (${escape(text)}) Tj ET`)
+      .map(([text, x, top, size, bold, m]) =>
+        m
+          ? `BT /${bold ? "F2" : "F1"} ${size} Tf ${m.join(" ")} ${x} ${842 - top} Tm (${escape(text)}) Tj ET`
+          : `BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${842 - top} Td (${escape(text)}) Tj ET`,
+      )
       .join("\n");
     const contents = add(`<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream`);
     kids.push(

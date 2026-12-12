@@ -204,8 +204,11 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
       const transform = item.transform as number[] | undefined;
       if (!transform) continue;
       // Sideways text is the page's, not the paper's: the arXiv stamp down
-      // the left margin is set larger than the title and read as one.
-      if (Math.abs(transform[1] ?? 0) > 0.1 || Math.abs(transform[2] ?? 0) > 0.1) continue;
+      // the left margin is set larger than the title and read as one. Only a
+      // ROTATION (transform[1]) marks it; a shear (transform[2]) is a
+      // synthesized italic — the section numbers, the "2" of "2D" and the
+      // Keywords line of older Elsevier papers (1-B2-04) — and is kept.
+      if (Math.abs(transform[1] ?? 0) > 0.1) continue;
       items.push({
         str: item.str,
         height: typeof item.height === "number" && item.height > 0 ? item.height : Math.abs(transform[3] ?? 0),
