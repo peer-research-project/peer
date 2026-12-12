@@ -21,6 +21,8 @@ export interface LlmUsage {
   thinkingTokens?: number;
   latencyMs: number;
   ok: boolean;
+  /** Why a failed call failed, in a few words: "timeout", "http 429", "non-json len 812". Never a message or any reply text. */
+  outcome?: string;
 }
 
 /** Emit a single compact line per LLM call. Safe to call in any runtime. */
@@ -31,6 +33,7 @@ export function logLlmUsage(u: LlmUsage): void {
     u.inputTokens != null ? `in=${u.inputTokens}` : null,
     u.outputTokens != null ? `out=${u.outputTokens}` : null,
     u.thinkingTokens ? `think=${u.thinkingTokens}` : null,
+    u.outcome ? `outcome=${u.outcome.replace(/\s+/g, "-")}` : null,
     `${Math.round(u.latencyMs)}ms`,
     u.ok ? "ok" : "ERR",
   ].filter(Boolean);

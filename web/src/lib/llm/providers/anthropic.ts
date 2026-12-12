@@ -7,6 +7,7 @@ import type {
 } from "./types";
 import { DIGEST_SYSTEM_PROMPT, buildUserPrompt, safeParseDigest } from "./types";
 import { logLlmUsage, now } from "../usage-log";
+import { attemptTimeoutMs, budgetRemainingMs, outcomeLabel } from "../call-budget";
 import { PROVIDER_MODELS } from "../provider-models";
 
 // Generous per-request hang guard so a stuck call can't pin a serverless
@@ -83,14 +84,25 @@ export function createAnthropicProvider(
       if (!client) throw new Error("ANTHROPIC_API_KEY not set");
 
       const chosen = modelForTier(model, tier);
+      // 2-B5-03: 60 s outside a request budget; inside one, what the budget leaves.
+      const timeout = budgetRemainingMs() === null ? undefined : attemptTimeoutMs(REQUEST_TIMEOUT_MS);
       const started = now();
-      const response = await client.messages.create({
-        model: chosen,
-        max_tokens: maxTokens,
-        thinking: { type: "disabled" },
-        system: systemPrompt,
-        messages: [{ role: "user", content: userPrompt }],
-      });
+      let response;
+      try {
+        response = await client.messages.create(
+          {
+            model: chosen,
+            max_tokens: maxTokens,
+            thinking: { type: "disabled" },
+            system: systemPrompt,
+            messages: [{ role: "user", content: userPrompt }],
+          },
+          ...(timeout === undefined ? [] : [{ timeout }]),
+        );
+      } catch (err) {
+        logLlmUsage({ provider: "anthropic", model: chosen, path: "json", latencyMs: now() - started, ok: false, outcome: outcomeLabel(err) });
+        throw err;
+      }
       logAnthropic(chosen, "json", response.usage, started, true);
 
       const block = response.content[0];

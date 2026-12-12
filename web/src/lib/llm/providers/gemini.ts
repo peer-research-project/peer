@@ -14,6 +14,7 @@ import type {
 import { DIGEST_SYSTEM_PROMPT, buildUserPrompt, safeParseDigest } from "./types";
 import { logLlmUsage, now } from "../usage-log";
 import { errorKind } from "./error-kind";
+import { attemptTimeoutMs, BudgetExhaustedError, outcomeLabel } from "../call-budget";
 import { PROVIDER_MODELS } from "../provider-models";
 
 export type ModelTarget = {
@@ -173,7 +174,8 @@ function genConfig(modelId: string, systemInstruction: string, maxTokens?: numbe
   return {
     systemInstruction,
     ...(webSearch ? { tools: [{ googleSearch: {} }] } : { responseMimeType: "application/json" as const }),
-    httpOptions: { timeout: GEN_TIMEOUT_MS },
+    // 2-B5-03: 120 s per attempt, but never more than the request's budget leaves; a spent budget throws.
+    httpOptions: { timeout: attemptTimeoutMs(GEN_TIMEOUT_MS, GEN_TIMEOUT_MS) },
     ...(thinkingConfig ? { thinkingConfig } : {}),
     ...(cap ? { maxOutputTokens: cap } : {}),
   };
@@ -211,6 +213,7 @@ function logGemini(
   result: GeminiResult | undefined,
   started: number,
   ok: boolean,
+  err?: unknown,
 ): void {
   const u = result?.usageMetadata;
   logLlmUsage({
@@ -222,6 +225,7 @@ function logGemini(
     thinkingTokens: u?.thoughtsTokenCount,
     latencyMs: now() - started,
     ok,
+    ...(!ok ? { outcome: err === undefined ? "empty reply" : outcomeLabel(err) } : {}),
   });
 }
 
@@ -276,7 +280,7 @@ async function callModel(
     logGemini(modelId, opts.path, result, started, (result.text ?? "").trim().length > 0);
     return result.text ?? "";
   } catch (err) {
-    logGemini(modelId, opts.path, undefined, started, false);
+    logGemini(modelId, opts.path, undefined, started, false, err);
     throw err;
   }
 }
@@ -307,7 +311,7 @@ async function callVisionModel(
     logGemini(modelId, opts.path, result, started, (result.text ?? "").trim().length > 0);
     return result.text ?? "";
   } catch (err) {
-    logGemini(modelId, opts.path, undefined, started, false);
+    logGemini(modelId, opts.path, undefined, started, false, err);
     throw err;
   }
 }
@@ -331,6 +335,8 @@ export const geminiProvider: DigestProvider = {
         });
         if (text.trim()) break;
       } catch (err) {
+        // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+        if (err instanceof BudgetExhaustedError) throw err;
         console.warn(`[gemini] ${id} @ ${resolvedLocation} failed: ${errorKind(err)}`);
       }
     }
@@ -357,6 +363,8 @@ export const geminiProvider: DigestProvider = {
         });
         if (text.trim()) return text.trim();
       } catch (err) {
+        // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+        if (err instanceof BudgetExhaustedError) throw err;
         console.warn(`[gemini] ${id} @ ${resolvedLocation} failed: ${errorKind(err)}`);
       }
     }
@@ -384,6 +392,8 @@ export const geminiProvider: DigestProvider = {
         );
         if (text.trim()) return text.trim();
       } catch (err) {
+        // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+        if (err instanceof BudgetExhaustedError) throw err;
         console.warn(`[gemini-vision] ${id} @ ${resolvedLocation} failed: ${errorKind(err)}`);
       }
     }
@@ -439,7 +449,7 @@ export function createGeminiApiProvider(
       logGemini(modelId, opts.path, result, started, (result.text ?? "").trim().length > 0);
       return result.text ?? "";
     } catch (err) {
-      logGemini(modelId, opts.path, undefined, started, false);
+      logGemini(modelId, opts.path, undefined, started, false, err);
       throw err;
     }
   };
@@ -467,7 +477,7 @@ export function createGeminiApiProvider(
       logGemini(modelId, opts.path, result, started, (result.text ?? "").trim().length > 0);
       return result.text ?? "";
     } catch (err) {
-      logGemini(modelId, opts.path, undefined, started, false);
+      logGemini(modelId, opts.path, undefined, started, false, err);
       throw err;
     }
   };
@@ -489,6 +499,8 @@ export function createGeminiApiProvider(
           });
           if (text.trim()) break;
         } catch (err) {
+          // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+          if (err instanceof BudgetExhaustedError) throw err;
           console.warn(`[gemini-api] ${id} failed: ${errorKind(err)}`);
         }
       }
@@ -512,6 +524,8 @@ export function createGeminiApiProvider(
           });
           if (text.trim()) return text.trim();
         } catch (err) {
+          // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+          if (err instanceof BudgetExhaustedError) throw err;
           console.warn(`[gemini-api] ${id} failed: ${errorKind(err)}`);
         }
       }
@@ -531,6 +545,8 @@ export function createGeminiApiProvider(
           });
           if (text.trim()) return text.trim();
         } catch (err) {
+          // 2-B5-03: a spent budget ends the chain; the next model would only fail the same way.
+          if (err instanceof BudgetExhaustedError) throw err;
           console.warn(`[gemini-api-vision] ${id} failed: ${errorKind(err)}`);
         }
       }

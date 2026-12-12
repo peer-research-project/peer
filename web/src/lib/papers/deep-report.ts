@@ -844,7 +844,11 @@ async function runPass2(args: {
     tier: reportModelTier(),
   });
   const parsed = safeJson(raw);
-  if (!parsed) return null;
+  if (!parsed) {
+    // 2-B5-03: the one silent failure. The length only — never any of the reply.
+    console.warn(`[papers/deep-report] pass 2 reply was not JSON (length ${raw.length})`);
+    return null;
+  }
   // §1g.3: the answers are kept only against the request's own questions.
   return sanitizePaperReport(parsed, { questions: args.questions });
 }

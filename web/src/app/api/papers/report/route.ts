@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveProvider } from "@/lib/llm/providers/registry";
 import { reportModelTier } from "@/lib/llm/provider-models";
+import { runWithCallBudget } from "@/lib/llm/call-budget";
 import type { DigestProvider, ProviderOverrideConfig } from "@/lib/llm/providers/types";
 import {
   emptyReport,
@@ -731,7 +732,9 @@ async function handlePost(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const response = await handlePost(req);
+  // 2-B5-03: every model call in this request draws on one budget — the route's own limit — so a slow
+  // provider or a long fallback chain can never push the route past its deadline.
+  const response = await runWithCallBudget(maxDuration * 1000, () => handlePost(req));
   const streaming = response.headers.get("content-type")?.includes("ndjson");
   for (const [key, value] of Object.entries(PRIVATE_UPLOAD_HEADERS)) response.headers.set(key, value);
   if (streaming) response.headers.set("Cache-Control", "private, no-store, no-transform");
