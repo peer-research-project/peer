@@ -127,3 +127,23 @@ describe("2-B7-02 a roman numeral is not a lead-in", () => {
     expect((buildOutline(pages).sections ?? []).map((s) => s.heading)).toContain("III. Results and Discussion");
   });
 });
+
+describe("2-B7-03 paired running heads on a short paper", () => {
+  const prose: Row[] = [...PROSE, ...PROSE].map((t): Row => [t]);
+  const paper = (leftHead: string, rightHead: string, headFont = "italic") => [
+    pageOf(1, prose),
+    { ...pageOf(2, prose), items: [item(leftHead, { y: 800, fontName: headFont, x: 60 }), ...pageOf(2, prose).items] },
+    { ...pageOf(3, prose), items: [item(rightHead, { y: 800, fontName: headFont, x: 60 }), ...pageOf(3, prose).items] },
+  ];
+  const textOf = (pages: PdfPageText[]) => (buildOutline(pages).sections ?? []).map((s) => `${s.heading ?? ""}|${s.text ?? ""}`).join("\n");
+
+  it("takes a left head and a right head that carry different page numbers", () => {
+    const all = textOf(paper("234 Communications of the Invented Ceramic Society Vol. 84", "January 2001 Communications of the Invented Ceramic Society 235"));
+    expect(all).not.toContain("Communications of the Invented");
+  });
+
+  it("does not take two lines that merely share words when they are set in the body's own face and size", () => {
+    const all = textOf(paper("Quillwort cathodes fade when the lattice strains under", "Quillwort cathodes fade when the lattice strains again", "body"));
+    expect(all).toContain("Quillwort cathodes fade when the lattice strains under");
+  });
+});

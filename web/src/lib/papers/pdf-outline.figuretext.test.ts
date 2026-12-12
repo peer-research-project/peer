@@ -332,8 +332,10 @@ describe("small print under the opening page's text, opening with a footnote mar
 
   it("is for the opening page only: the same block under the text of the next page stays", () => {
     const second: PdfPageText = { page: 2, items: [...[726, 714, 702, 690, 678, 666].map((y) => prose(y)), note(AFFILIATION, 600)] };
-    const text = textOf([firstPage([note(AFFILIATION.replace("Materials", "Cathode"), 600)]), second]);
-    expect(text).not.toContain("Department of Cathode Science");
+    // 2-B7-03 (G2): the first page's note is worded apart from the second page's: two small-print lines of different
+    // pages that share a run of words at one height are now read as a pair of running heads.
+    const text = textOf([firstPage([note("1 Institute of Tidal Plasma, Harbour Lane, Fenwick, Norland", 600)]), second]);
+    expect(text).not.toContain("Institute of Tidal Plasma");
     expect(text).toContain("Department of Materials Science");
   });
 });

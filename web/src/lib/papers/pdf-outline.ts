@@ -1364,7 +1364,7 @@ function wholeWords(whole: string, part: string): boolean {
  *  exact height**. It was keyed by its words and its height rounded to 6 pt, so a head that two pages set a point
  *  apart across a rounding edge, and a row of two heads in two columns that one page splits into two lines and
  *  another welds into one, were never found on enough pages — and the running head read as a heading. */
-export function furnitureOf(lines: PdfLine[], pageCount: number): Set<string> {
+export function furnitureOf(lines: PdfLine[], pageCount: number, body?: { size: number; font: string }): Set<string> {
   const seen = new Map<string, { words: string; pages: Set<number>; heights: number[] }>();
   const bandIn = bandOf(lines);
   for (const line of lines) {
@@ -1384,7 +1384,72 @@ export function furnitureOf(lines: PdfLine[], pageCount: number): Set<string> {
     repeated.add(key);
     repeated.stands.set(key, { words, heights });
   }
+  if (body) pairedHeadsOf(lines, bandIn, body, repeated);
   return repeated;
+}
+
+/** A pair of heads shares a run of at least this many words and characters (letters only)... */
+const PAIR_RUN_WORDS = 3;
+const PAIR_RUN_CHARS = 15;
+/** ...and the run is at least this share of the shorter head, and the two stand this close in height. */
+const PAIR_RUN_SHARE = 0.5;
+const PAIR_HEIGHT = 3;
+
+/** A line's words as lower-case letter runs, digits and punctuation gone. */
+const headWords = (text: string): string[] => text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+
+/** The longest run of consecutive words two lines share, as a word count and a letter count. */
+function sharedRun(a: string[], b: string[]): { words: number; chars: number } {
+  let best = { words: 0, chars: 0 };
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      let k = 0;
+      let chars = 0;
+      while (i + k < a.length && j + k < b.length && a[i + k] === b[j + k]) chars += a[i + k++].length;
+      if (chars > best.chars) best = { words: k, chars };
+    }
+  }
+  return best;
+}
+
+/**
+ * 2-B7-03 (G2): a short paper's running heads. A journal that prints its name beside the page number on the left of one
+ * page and on the right of the next ("234 Journal of Invented Ceramics Vol. 84" / "January 2001 Journal of Invented
+ * Ceramics 235") has two keys, each on half the pages, and a three-page paper never reaches `FURNITURE_MIN_PAGES`.
+ * Two lines on different pages in the same band, at the same height (3 pt), in the same face and size, that are not set
+ * in the body's own face and size, and share a run of three words and 15 letters that is at least half of the shorter
+ * line are the same head. The body-face guard keeps two prose lines that happen to share words out.
+ */
+function pairedHeadsOf(
+  lines: PdfLine[],
+  bandIn: (line: PdfLine) => "top" | "bottom" | null,
+  body: { size: number; font: string },
+  repeated: RunningHeads,
+): void {
+  const inBody = (line: PdfLine) => line.font === body.font && Math.abs(line.size - body.size) <= BODY_SIZE_SLACK;
+  const band = lines
+    .filter((line) => line.text.length <= 120 && !line.block && !inBody(line))
+    .map((line) => ({ line, side: bandIn(line), words: headWords(line.text) }))
+    .filter((entry): entry is { line: PdfLine; side: "top" | "bottom"; words: string[] } => entry.side !== null && entry.words.length >= PAIR_RUN_WORDS);
+  for (let i = 0; i < band.length; i++) {
+    for (let j = i + 1; j < band.length; j++) {
+      const a = band[i];
+      const b = band[j];
+      if (a.line.page === b.line.page || a.side !== b.side) continue;
+      if (a.line.font !== b.line.font || Math.abs(a.line.size - b.line.size) > 0.3 || Math.abs(a.line.y - b.line.y) > PAIR_HEIGHT) continue;
+      const run = sharedRun(a.words, b.words);
+      const shorter = Math.min(a.words.join("").length, b.words.join("").length);
+      if (run.words < PAIR_RUN_WORDS || run.chars < PAIR_RUN_CHARS || run.chars < shorter * PAIR_RUN_SHARE) continue;
+      for (const { line, side } of [a, b]) {
+        const words = footKey(line.text);
+        const key = `${side}:${words}`;
+        repeated.add(key);
+        const known = repeated.stands.get(key);
+        if (known) known.heights.push(line.y);
+        else repeated.stands.set(key, { words, heights: [line.y] });
+      }
+    }
+  }
 }
 
 /** Whether this line is the page's furniture: a folio, or one of the running heads `furnitureOf` found (or one of
@@ -3155,7 +3220,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   const body = bodyStyle(drawn);
   // P12-70 (§1h.445): the capital of a drop cap that spans several lines goes to the start of the paragraph's first line.
   const lines = placeDropCaps(drawn, body);
-  const furniture = furnitureOf(lines, pages.length);
+  const furniture = furnitureOf(lines, pages.length, body);
   const title = titleOf(lines, body, pages[0]?.embeddedTitles);
   // P9-09: the paper's own words, read once from every line, decide each hyphen a line ends in.
   const vocab = vocabularyOf(lines);
