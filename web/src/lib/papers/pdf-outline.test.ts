@@ -2035,9 +2035,10 @@ describe("a glyph before an end-matter heading does not hide it (P8-03, BACKLOG-
       "2. CONCLUSION", "Supporting information retrieval again",
     ]);
     expect(textOf(rows)).toContain("Still the paper's");
-    // The icon's letters are dropped only behind a glyph: without one, "sı Supporting Information" is just a heading.
+    // The icon's letters are dropped only behind a glyph: without one the line opens with a lowercase letter, and since
+    // 1-B2-02 (G2) a candidate that opens lowercase is never a heading, whatever its size.
     const bare: PageRow[] = [...BODY_ROWS, ["H", "sı Supporting Information"], marker("Bare icon text")];
-    expect(headingsOf(bare)).toEqual([...BODY_HEADINGS_ONLY, "sı Supporting Information"]);
+    expect(headingsOf(bare)).toEqual([...BODY_HEADINGS_ONLY]);
   });
 });
 

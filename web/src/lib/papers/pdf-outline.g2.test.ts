@@ -24,7 +24,7 @@ const PROSE = [
 
 describe("1-B2-01 a scan's page-local font ids", () => {
   const pageWith = (n: number, font: (i: number) => string): PdfPageText =>
-    pageOf(n, [...PROSE, ...PROSE].map((t, i): Row => [t, { fontName: font(n) }]));
+    pageOf(n, [...PROSE, ...PROSE].map((t): Row => [t, { fontName: font(n) }]));
   const scanPages = [1, 2, 3, 4].map((n) => pageWith(n, (p) => `page-${p}-font`));
   const bornDigital = [1, 2, 3, 4].map((n) => pageWith(n, () => "shared-font"));
 
@@ -44,5 +44,27 @@ describe("1-B2-01 a scan's page-local font ids", () => {
         : p,
     );
     expect(headingsOf(pages)).toContain("Crystal growth");
+  });
+});
+
+describe("1-B2-02 a candidate that opens with a lowercase letter is never a heading", () => {
+  const prose: Row[] = [...PROSE, ...PROSE].map((t): Row => [t]);
+  const withLine = (text: string, at: Partial<PdfTextItem>): PdfPageText[] => [
+    pageOf(1, [...prose.slice(0, 4), [text, at], ...prose.slice(4)]),
+    pageOf(2, prose),
+  ];
+
+  it("refuses a larger line whose tall run lifts it (lowercase start)", () => {
+    expect(headingsOf(withLine("suggested that the ratio of the currents is", { height: 14 }))).not.toContain(
+      "suggested that the ratio of the currents is",
+    );
+  });
+
+  it("refuses one that follows a leading percent sign the maths face draws for a capital sigma", () => {
+    expect(headingsOf(withLine("% hixi terms", { height: 14 }))).not.toContain("% hixi terms");
+  });
+
+  it("keeps a larger line that opens with a capital", () => {
+    expect(headingsOf(withLine("Nucleation kinetics", { height: 14 }))).toContain("Nucleation kinetics");
   });
 });

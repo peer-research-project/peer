@@ -1860,6 +1860,14 @@ const PANEL_LETTER = /(?:^|\s)[b-h](?=\s|$)/;
 /** C P12-74 (R5): a key in quotes, then a colon: `'optimizer': 'adamw'`, `"lr": 0.01`. */
 const QUOTED_KEY = /['"][\w .-]+['"]\s*:/;
 
+/**
+ * 1-B2-02 (G2): a line set larger only because one run on it is tall (a scan's "J/" box, the "%" a math face draws
+ * for a Sigma) is no more a heading when it opens with a lowercase letter, once the leading symbols and an icon's
+ * letters are not counted (`GLYPH_LEAD`, the strip the part names use). Not applied to the second line of a
+ * heading ("... via reversed ion" / "exchange"): `buildOutline` asks `wrapsHeading` first.
+ */
+const opensLowercase = (text: string): boolean => /^\p{Ll}/u.test(text.replace(GLYPH_LEAD, ""));
+
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
 function candidateOf(line: PdfLine, body: { size: number; font: string }): string | null {
   const text = line.text.trim();
@@ -3240,6 +3248,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       continue;
     }
     let next = headingOf(line, body);
+    if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // A long, ordinary-size line in an alternate font immediately following
     // prose is usually a continuation with inline emphasis, not a heading.
     const previousProse = held.at(-1);
