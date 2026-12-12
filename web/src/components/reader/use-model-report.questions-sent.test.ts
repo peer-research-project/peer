@@ -39,7 +39,6 @@ vi.mock("@/components/profile-sync", () => ({
 
 import { hookRuntime } from "@/test-support/hook-runtime";
 import { emptyReport } from "@/lib/papers/report";
-import { buildReading, describeAvailability } from "@/lib/papers/reading";
 import { defaultProfile, type Paper, type UserProfile } from "@/types";
 import { useModelReport, type ModelReportState } from "./use-model-report";
 
@@ -63,7 +62,6 @@ const quietWindow = Object.assign(Object.create(globalThis) as object, {
 
 // An invented placeholder, never a key: nothing leaves the process.
 const keyed: UserProfile = { ...defaultProfile, feedAiProvider: "gemini", feedAiApiKey: "placeholder-not-a-key", deepReportEnabled: false };
-const noKey: UserProfile = { ...defaultProfile, feedAiApiKey: "", deepReportEnabled: false };
 
 /** A standalone uploaded PDF as the page holds it: full text read, no abstract. */
 const standalone: Paper = {
@@ -87,8 +85,6 @@ const withAbstract: Paper = {
   summaryIntro: "We test seaweed mulch on sandy plots.",
   summaryResultDiscussion: "Mulched plots kept more soil water.",
 };
-/** A public paper Peer has no abstract for (and no attached PDF). */
-const noAbstract: Paper = { ...standalone, id: "openalex:W0000000001", title: "An Invented Course Page" };
 
 const mode = (aiMode: string): Event => ({ type: "mode", aiMode });
 const stage = (name: string, pct: number): Event => ({ type: "stage", stage: name, label: name, pct });
@@ -114,12 +110,6 @@ const route: Script = (body) => {
   const abstract = [paper.summaryIntro, paper.summaryResultDiscussion].filter(Boolean).join(" ");
   return [mode("tier1"), stage("writing", 20), reportOf(abstract.trim() ? modelReport(body) : emptyReport("fallback"))];
 };
-
-async function open(paper: Paper, profile: UserProfile): Promise<ModelReportState> {
-  const opened = await hookRuntime.mount(() => useModelReport({ paper, profile }), { maxRounds: 200 });
-  opened.unmount();
-  return opened.value;
-}
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", memoryStorage());
