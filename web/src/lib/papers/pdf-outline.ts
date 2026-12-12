@@ -1751,64 +1751,197 @@ function unlabelledAbstractOf(
   return found.length === 1 ? found[0] : null;
 }
 
-/** The box of an equation reaches this share of the prose line's size below its baseline (its descenders) ... */
-const BOX_DESCENT = 0.3;
-/** ... and stops this share of the next prose line's size above its baseline (below its ascenders and capitals). */
-const BOX_ASCENT = 0.85;
-/** A line is prose, for the box, from this many characters (or a word of lower-case letters) and this share of the body's size. */
-const BOX_PROSE_CHARS = 25;
+/** The box of an equation reaches this share of the prose line's size below its baseline: under its descenders (a Greek letter
+ *  or an italic f goes down a third of its size) ... */
+const BOX_DESCENT = 0.5;
+/** ... and stops this share of the next prose line's size above its baseline (below its ascenders, capitals and brackets). */
+const BOX_ASCENT = 1;
+/** A line is prose, for the box, from this share of the body's size up to the next one (a bracket glyph row is far larger). */
 const BOX_PROSE_SIZE = 0.8;
-/** A short lead-in ("constant:", "of the form") is prose too: it holds a whole word of four lower-case letters or more (not a subscript such as "N(crit)"). */
-/** ... unless it carries a digit or an operator ("qmon qmon6" is a fraction's row). */
-const BOX_NOTATION = /[\d=+\-\u2212\u00d7\u00b7/^|\u2211\u222b]/u;
+const BOX_PROSE_SIZE_MAX = 1.35;
+/** With no row or wall past it, the band stops this share of its edge row's size above (below) that row. */
+const BAND_OPEN_ABOVE = 1;
+const BAND_OPEN_BELOW = 0.5;
+/** Two rows of one display stand within this many of the paper's leadings; a wider gap ends it. */
+const BAND_GAP = 2.2;
+/** A row that follows a line of prose within this many leadings, flush with the column, is that line's own continuation. */
+const BAND_CONTINUES = 1.2;
+/** A row is flush with the column's left edge when its ink starts within this many of its own sizes of it (a paragraph's indent). */
+const BAND_FLUSH = 1.6;
+/** When prose leaves no room, the box is the rows' own: this share of a row's size above its baseline and below it. */
+const BOX_TIGHT_ABOVE = 0.85;
+const BOX_TIGHT_BELOW = 0.3;
+/** A row of this many characters (white space not counted), this share of them letters, is prose however its words run together. */
+const BAND_ALPHA_MIN = 20;
+const BAND_ALPHA_SHARE = 0.75;
+/** A band is at most this many body sizes tall; past it the box is not drawn (a picture of the wrong thing is worse than none). */
+const BAND_MAX = 16;
 /** A row of notation beside the equation (a numerator that ends where the equation starts) is in its box within this many points. */
 const BOX_SIDE_REACH = 10;
-const LOWER_WORD = /(?:^|\s)\p{Ll}{4,}[:.,;]?(?:\s|$)/u;
+
+/** Function names are set in words and are not prose ("exp exp"). */
+const MATH_FUNCTIONS = new Set(["exp", "log", "ln", "sin", "cos", "tan", "tanh", "sinh", "cosh", "max", "min", "lim", "det", "erf", "erfc", "arg", "sup", "inf", "mod", "sgn"]);
+const LATIN_WORD = /^\p{Lu}?\p{Ll}{2,}$/u;
+const LATIN_ONLY = /^\p{Script=Latin}+$/u;
+/** The words a display is led into or carried on by ("and", "where"): a row that opens with one is the sentence's. */
+const LEAD_WORDS = new Set(["and", "or", "where", "with", "if", "then", "when", "here", "thus", "hence", "but", "so", "as", "whence", "while"]);
+
+/** The words of a row: three letters or more, Latin, lower case after the first letter, and not a function name ("kT", "hixi" are not words of a sentence only by count). */
+function wordsOf(text: string): string[] {
+  return text
+    .split(/\s+/)
+    .map((token) => token.replace(/^[([{"'\u201c\u2018]+|[)\]}.,;:!?"'\u201d\u2019]+$/gu, ""))
+    .filter((token) => LATIN_WORD.test(token) && LATIN_ONLY.test(token) && !MATH_FUNCTIONS.has(token.toLowerCase()));
+}
+
+/** The ink edges of a row (`x` itself is the row's first run, a blank one included). */
+const leftOf = (line: PdfLine): number => line.left ?? line.x;
+const rightOf = (line: PdfLine): number => line.right ?? line.x + line.text.length * line.size * 0.5;
+
+interface BandColumn {
+  left: number;
+  right: number;
+}
+interface BandContext {
+  byPage: ReadonlyMap<number, readonly PdfLine[]>;
+  body: { size: number; font: string };
+  leading: number;
+  /** Furniture, margin print and the cover's overhang: ink the box must stay clear of, never a part of an equation. */
+  wall: (line: PdfLine) => boolean;
+  /** The rows of big bracket glyphs and their fragments (`notationRowsOf`): part of an equation, whatever their shape. */
+  notation: ReadonlySet<PdfLine>;
+}
+export interface EquationBand {
+  page: number;
+  box: [number, number, number, number];
+  /** The rows inside the box that are neither prose nor another equation: the equation's own numerators, denominators and brackets. */
+  rows: PdfLine[];
+}
+
+/** The column the rows stand in: the ink edges of the lines of four words or more over the rows' own x-range (the page's furniture not counted). */
+function columnOf(page: readonly PdfLine[], rows: readonly PdfLine[], body: { size: number }, wall: (line: PdfLine) => boolean): BandColumn {
+  const x0 = Math.min(...rows.map(leftOf));
+  const x1 = Math.max(...rows.map(rightOf));
+  const wide = page.filter(
+    (line) =>
+      !line.block && !rows.includes(line) && !wall(line) && wordsOf(line.text).length >= 4 && line.size >= body.size * BOX_PROSE_SIZE && line.size <= body.size * BOX_PROSE_SIZE_MAX &&
+      leftOf(line) < x1 + BOX_SIDE_REACH && rightOf(line) > x0 - BOX_SIDE_REACH && !equationOf(line),
+  );
+  if (wide.length === 0) return { left: x0, right: x1 };
+  return { left: Math.min(...wide.map(leftOf)), right: Math.max(...wide.map(rightOf)) };
+}
+
+/** Whether a row is a line of a sentence (a display equation is not one): three words, or two flush with the column, or one long word of the body's face. */
+function isProseShape(line: PdfLine, ctx: BandContext, column: BandColumn): boolean {
+  const words = wordsOf(line.text);
+  // Three words make a sentence whatever size an OCR layer gave the row: no fraction, bracket or numerator holds three.
+  if (words.length >= 3) return true;
+  // A long row that is nearly all letters is a line of words a font ran together ("compositionsx,andx2isgivenby"), not notation.
+  const compact = line.text.replace(/\s+/g, "");
+  if (compact.length >= BAND_ALPHA_MIN && (compact.match(/\p{L}/gu)?.length ?? 0) >= compact.length * BAND_ALPHA_SHARE && line.size <= ctx.body.size * BOX_PROSE_SIZE_MAX) return true;
+  // A row that ends in a colon introduces the display, and one that opens with "where" or "and" carries the sentence on: the
+  // sentence's, flush with the column or not (two columns merged into one row put the column's edge far to the left).
+  if (/:\s*$/.test(line.text) && words.some((w) => w.length >= 4)) return true;
+  if (LEAD_WORDS.has((line.text.trim().split(/\s+/)[0] ?? "").toLowerCase())) return true;
+  if (line.size < ctx.body.size * BOX_PROSE_SIZE || line.size > ctx.body.size * BOX_PROSE_SIZE_MAX) return false;
+  const flush = leftOf(line) <= column.left + BAND_FLUSH * line.size;
+  if (words.length === 2) return flush;
+  return words.length === 1 && words[0].length >= 4 && flush && line.font === ctx.body.font;
+}
 
 /**
- * Contract C2 (G2): the page and the box of an equation made of `rows`: the gap between the prose line above and the
- * prose line below it in its column, in raw user space (see `OutlineEquation.box`). Prose is a line that is a whole
- * row of words (25 characters or more, at 0.8 of the body's size or more), not an equation, not the page's furniture or
- * margin print, and whose x-range meets the equation's. Without a prose line above (or below) the box stops two and a
- * half heights over (or two under) the rows, room for a fraction's numerator or denominator. Rows tighter than the gap (a stack's fragments, the bracket
- * glyph rows) are inside it by construction, and widen the box to their own edges.
+ * Round 4 (C-E): the band of an equation: every row of its display. The rows above and below the numbered row that are not
+ * prose (a fraction's numerator, a big bracket, the first line of a two-line display) belong to it; the band ends at the
+ * prose line, or at the page's furniture, on each side. A row is prose when it is a line of a sentence (`isProseShape`) or the
+ * line a sentence runs on to ("η" alone, flush with the column, at the leading below prose). Another equation's row ends the
+ * band too, and the two share the gap between them, split at its widest gap. A band taller than `BAND_MAX` body sizes has no box.
+ * `rows` are the equation's own rows (one for a numbered line, several for a stack, the label alone for an orphan label).
  */
-function equationBoxOf(
-  rows: readonly PdfLine[],
-  all: readonly PdfLine[],
-  body: { size: number },
-  skip: (line: PdfLine) => boolean,
-): { page: number; box: [number, number, number, number] } {
+export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEquation: (line: PdfLine) => boolean): EquationBand | null {
   const page = rows[0].page;
-  const right = (line: PdfLine) => line.right ?? line.x + line.text.length * line.size * 0.5;
-  const left = (line: PdfLine) => line.left ?? line.x;
-  let x0 = Math.min(...rows.map(left));
-  let x1 = Math.max(...rows.map(right));
+  const all = ctx.byPage.get(page) ?? [];
+  const column = columnOf(all, rows, ctx.body, ctx.wall);
   const top = Math.max(...rows.map((r) => r.y));
   const bottom = Math.min(...rows.map((r) => r.y));
   const size = Math.max(...rows.map((r) => r.size));
-  const meets = (line: PdfLine) => left(line) < x1 + BOX_SIDE_REACH && right(line) > x0 - BOX_SIDE_REACH;
-  const prose = all.filter(
-    (line) =>
-      line.page === page && !line.block && !rows.includes(line) && !skip(line) && line.size >= body.size * BOX_PROSE_SIZE &&
-      (line.text.trim().length >= BOX_PROSE_CHARS || (LOWER_WORD.test(line.text) && !BOX_NOTATION.test(line.text))) && !equationOf(line) && meets(line),
-  );
-  const above = prose.filter((line) => line.y > top).sort((a, b) => a.y - b.y)[0];
-  const below = prose.filter((line) => line.y < bottom).sort((a, b) => b.y - a.y)[0];
-  let y1 = above ? above.y - above.size * BOX_DESCENT : top + size * 2.5;
-  let y0 = below ? below.y + below.size * BOX_ASCENT : bottom - size * 2.2;
+  // The band reaches no further right than the rows' own ink: a second equation set beside this one (or a line two columns merged
+  // into one row) is not part of it.
+  const reach = Math.max(...rows.map(rightOf)) + BOX_SIDE_REACH;
+  const meets = (line: PdfLine) => leftOf(line) < reach && rightOf(line) > column.left - BOX_SIDE_REACH;
+  const candidates = all.filter((line) => !line.block && !rows.includes(line) && meets(line));
+  const proseShaped = new Set(candidates.filter((line) => !isEquation(line) && !ctx.notation.has(line) && !ctx.wall(line) && isProseShape(line, ctx, column)));
+  const flushLeft = (line: PdfLine) => leftOf(line) <= column.left + BAND_FLUSH * line.size;
+  const continues = (line: PdfLine) =>
+    flushLeft(line) && [...proseShaped].some((p) => p.y > line.y && p.y - line.y <= ctx.leading * BAND_CONTINUES);
+  const kind = (line: PdfLine): "wall" | "equation" | "prose" | "band" => {
+    if (ctx.notation.has(line)) return "band";
+    if (ctx.wall(line)) return "wall";
+    if (isEquation(line)) return "equation";
+    if (proseShaped.has(line) || continues(line)) return "prose";
+    return "band";
+  };
+  const gap = ctx.leading > 0 ? ctx.leading * BAND_GAP : size * 2.5;
+  const topRow = rows.find((r) => r.y === top)!;
+  const bottomRow = rows.find((r) => r.y === bottom)!;
+
+  const walk = (direction: 1 | -1) => {
+    const start = direction === 1 ? top : bottom;
+    const ahead = candidates.filter((line) => (direction === 1 ? line.y > start + 0.5 : line.y < start - 0.5)).sort((a, b) => direction * (a.y - b.y));
+    const taken: PdfLine[] = [];
+    let edge = direction === 1 ? topRow : bottomRow;
+    for (const line of ahead) {
+      let k = kind(line);
+      // A lone digit is furniture (a folio) wherever it stands, and is also a fraction's "3": within the display's reach it is the latter.
+      if (k === "wall" && FOLIO.test(line.text.trim()) && Math.abs(line.y - edge.y) <= gap) k = "band";
+      if (k === "wall" || k === "prose") return { taken, edge, stop: line, neighbour: false };
+      if (k === "equation") return { taken, edge, stop: line, neighbour: true };
+      if (Math.abs(line.y - edge.y) > gap) return { taken, edge, stop: null, neighbour: false };
+      taken.push(line);
+      edge = line;
+    }
+    return { taken, edge, stop: null, neighbour: false };
+  };
+  const up = walk(1);
+  const down = walk(-1);
+
+  // Two equations stacked with no prose between them share the gap: the split is the middle of the widest gap in the chain.
+  const split = (chain: readonly PdfLine[], neighbour: PdfLine, from: PdfLine): { y: number; keep: PdfLine[] } => {
+    const ys = [from, ...chain, neighbour].map((l) => l.y);
+    let at = 0;
+    for (let i = 1; i < ys.length - 1; i++) if (Math.abs(ys[i] - ys[i + 1]) > Math.abs(ys[at] - ys[at + 1])) at = i;
+    const y = (ys[at] + ys[at + 1]) / 2;
+    return { y, keep: chain.filter((l) => (l.y - from.y) * (l.y - y) < 0) };
+  };
+  let y1: number;
+  const bandRows: PdfLine[] = [];
+  if (up.stop && up.neighbour) {
+    const s = split(up.taken, up.stop, topRow);
+    y1 = s.y;
+    bandRows.push(...s.keep);
+  } else {
+    y1 = up.stop ? up.stop.y - up.stop.size * BOX_DESCENT : up.edge.y + up.edge.size * BAND_OPEN_ABOVE;
+    bandRows.push(...up.taken);
+  }
+  let y0: number;
+  if (down.stop && down.neighbour) {
+    const s = split(down.taken, down.stop, bottomRow);
+    y0 = s.y;
+    bandRows.push(...s.keep);
+  } else {
+    y0 = down.stop ? down.stop.y + down.stop.size * BOX_ASCENT : down.edge.y - down.edge.size * BAND_OPEN_BELOW;
+    bandRows.push(...down.taken);
+  }
+  const kept = [...rows, ...bandRows];
+  // Prose lines closer to the rows than the room a display needs (the first and last prose line leave no gap): the box is the rows' own.
   if (y1 <= y0 || y1 < top || y0 > bottom) {
-    y1 = top + size * 0.85;
-    y0 = bottom - size * BOX_DESCENT;
+    y1 = Math.max(...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
+    y0 = Math.min(...kept.map((l) => l.y - l.size * BOX_TIGHT_BELOW));
   }
-  // The rows of notation in the gap (a fraction's bar, a big bracket) widen the box to their own edges.
-  for (const line of all) {
-    if (line.page !== page || line.block || prose.includes(line) || !meets(line) || line.y > y1 || line.y < y0) continue;
-    x0 = Math.min(x0, left(line));
-    x1 = Math.max(x1, right(line));
-  }
+  if (y1 - y0 > ctx.body.size * BAND_MAX) return null;
+  const x0 = Math.min(...kept.map(leftOf));
+  const x1 = Math.max(...kept.map(rightOf));
   const r = (n: number) => Math.round(n * 10) / 10;
-  return { page, box: [r(x0 - 3), r(y0), r(x1 + 3), r(y1)] };
+  return { page, box: [r(x0 - 3), r(y0), r(x1 + 3), r(y1)], rows: bandRows };
 }
 
 /** A control character (U+0000-001F) with a neighbour that is not a letter or a digit: the glyph a font could not map. */
@@ -3619,8 +3752,28 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // 2-B7-04: the cover lines that stand at the head of the right column after the first named part are margin print too.
   const overhang = firstNamed > 0 && !scan ? coverOverhangOf(lines, firstNamed, body, furniture) : new Set<PdfLine>();
   const notation = notationRowsOf(lines, body);
-  const isMarginPrint = (line: PdfLine): boolean => marginPrint(line) || overhang.has(line) || notation.has(line);
+  // Round 4 (C-E): the rows of an equation's display that are not prose (numerators, brackets, the first line of a
+  // two-line display) are the equation's: out of the prose and the headings, and inside its box.
+  const absorbed = new Set<PdfLine>();
+  const isMarginPrint = (line: PdfLine): boolean => marginPrint(line) || overhang.has(line) || notation.has(line) || absorbed.has(line);
   const read = start > 0 ? lines.slice(start) : lines;
+  const leading = leadingOf(read, body);
+  const wall = (line: PdfLine): boolean => isFurniture(line, furniture) || marginPrint(line) || overhang.has(line);
+  const byPage = new Map<number, PdfLine[]>();
+  for (const line of lines) byPage.set(line.page, [...(byPage.get(line.page) ?? []), line]);
+  const bandContext: BandContext = { byPage, body, leading, wall, notation };
+  const isEquationRow = (line: PdfLine): boolean => equationOf(line) !== null;
+  const bands = new Map<PdfLine, EquationBand | null>();
+  for (const line of lines) {
+    if (line.block || wall(line) || equationOf(line) === null) continue;
+    const band = displayBandOf([line], bandContext, isEquationRow);
+    bands.set(line, band);
+    for (const row of band?.rows ?? []) absorbed.add(row);
+  }
+  const boxOf = (rows: readonly PdfLine[]): { page: number; box: [number, number, number, number] } | Record<string, never> => {
+    const band = rows.length === 1 && bands.has(rows[0]) ? bands.get(rows[0]) : displayBandOf(rows, bandContext, isEquationRow);
+    return band ? { page: band.page, box: band.box } : {};
+  };
 
   const sections: OutlineSection[] = [];
   const figureCaptions: OutlineCaption[] = [];
@@ -3653,11 +3806,10 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // takes `results` from a parent that is not in the output.
   const inherit = bucketInheritor();
   // P9-09 (cluster F): the paper's leading, against which rows set tighter are a stack (an equation's rows).
-  const leading = leadingOf(read, body);
   const flush = () => {
     if (heading !== null) canonical = inherit(heading, canonical);
     const lifted = foldStacks(held, leading, (rows, source) => {
-      equations.push({ text: rows, ...(source && source.length > 0 ? equationBoxOf(source, lines, body, (l) => isFurniture(l, furniture) || isMarginPrint(l)) : {}) });
+      equations.push({ text: rows, ...(source && source.length > 0 ? boxOf(source) : {}) });
       return blockMarker(equations.length - 1);
     });
     const text = joinProse(lifted, { vocab });
@@ -3800,7 +3952,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     if (equation) {
       // The equation keeps its place in the prose as a marker paragraph,
       // and its symbols go beside the sections rather than into them.
-      equations.push({ ...equation, ...equationBoxOf([line], lines, body, (l) => isFurniture(l, furniture) || isMarginPrint(l)) });
+      equations.push({ ...equation, ...boxOf([line]) });
       held.push({ ...line, text: blockMarker(equations.length - 1), block: true });
       continue;
     }
