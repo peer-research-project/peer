@@ -5,11 +5,15 @@
  * which is the wrong character (a degree sign read as ">=", a plus as "z").
  * Wrong text is worse than missing text (ruling 3), so a glyph the reader
  * cannot repair from a verified table or from the paper's own words becomes
- * this marker instead of a guess. It is plain Unicode (not a private-use code,
- * which would show as a box), it survives `cleanPaperText` and
- * `normalizeForMatch` unchanged, and it is not the `⟦@n⟧` code-block marker.
+ * this marker instead of a guess. It is U+FFFD, the Unicode replacement
+ * character: it means "a character that could not be read", renders in every
+ * font, survives `cleanPaperText` and `normalizeForMatch` unchanged, and is not
+ * one of Peer's math marks (`⟦…⟧` in `lib/text/math.ts` is inline TeX and `⟦#n⟧`
+ * a lifted equation; a marker spelled with those brackets would be drawn as math).
+ * The one place U+FFFD is read as something else is clean.ts's mojibake repair
+ * of the three-character sequence `â€` + U+FFFD (a mis-decoded closing quote).
  */
-export const UNREADABLE_GLYPH = "⟦?⟧";
+export const UNREADABLE_GLYPH = "\uFFFD";
 
 /** How many unreadable-glyph marks `text` holds. */
 export function countUnreadable(text: string): number {
