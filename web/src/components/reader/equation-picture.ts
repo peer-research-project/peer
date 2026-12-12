@@ -2,10 +2,10 @@
 // tested without a browser. The picture is the equation; the PDF's text is a guess at it, offered only as a
 // collapsed "Text layer (may be wrong)" and only when it shows no sign of being garbled.
 import type { ReadingEquation } from "@/lib/papers/reading";
+import { UNREADABLE_GLYPH } from "@/lib/text/unreadable";
 
-/** C3: G1's visible marker for a character that could not be read (`lib/text/unreadable.ts` exports it there; kept
- *  here as a literal so this item compiles alone — the manager may swap it for the import at merge). */
-const UNREADABLE_MARKER = "\u27e6?\u27e7";
+/** C3: the visible marker for a character that could not be read. */
+const UNREADABLE_MARKER = UNREADABLE_GLYPH;
 
 /** Whether a PDF equation's text carries a sign that the font could not be read: a control character (a math
  *  font's big brackets arrive as U+001D..001F), the replacement character, or the visible unreadable-glyph
