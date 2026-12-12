@@ -306,8 +306,19 @@ export function headingNumber(heading: string): string | null {
  */
 export function numbersHeading(parent: string, child: string): boolean {
   const mine = headingNumber(parent);
+  if (mine === null) return false;
+  // 2-B7-02 (G2): "(1)", "(a)", "(iv)" numbers a part under the nearest numbered heading ("III. Results and Discussion").
+  if (isOrdinalHeading(child)) return true;
   const theirs = headingNumber(child);
-  return mine !== null && theirs !== null && theirs.startsWith(`${mine}.`);
+  return theirs !== null && theirs.startsWith(`${mine}.`);
+}
+
+/**
+ * 2-B7-02 (G2): a heading that opens with a parenthesised ordinal — "(1) Morphology of the powders", "(a) Cells",
+ * "(iv) Limits". It is a child of the nearest numbered heading above it; `headingNumber` does not read it as a number.
+ */
+export function isOrdinalHeading(heading: string): boolean {
+  return /^\((?:\d{1,2}|[a-z]|[ivx]{1,4})\)\s+\S/.test(heading.trim());
 }
 
 /**
@@ -382,9 +393,14 @@ export function withInheritedBuckets<T extends { heading: string; canonical: str
  */
 export function bucketInheritor(): (heading: string, canonical: string) => string {
   const byNumber = new Map<string, string>();
+  // 2-B7-02: the bucket of the nearest numbered heading, which a "(1)" heading below it takes.
+  let nearest: string | null = null;
   return (heading, canonical) => {
     const number = headingNumber(heading);
-    if (!number) return canonical;
+    if (!number) {
+      if (isOrdinalHeading(heading) && nearest !== null && nearest !== "body" && !STRONG_BUCKETS.has(canonical)) return nearest;
+      return canonical;
+    }
     let bucket = canonical;
     if (!STRONG_BUCKETS.has(bucket) && number.includes(".")) {
       // The nearest numbered ancestor: "5.4.1" asks "5.4", then "5".
@@ -398,6 +414,7 @@ export function bucketInheritor(): (heading: string, canonical: string) => strin
       }
     }
     byNumber.set(number, bucket);
+    nearest = bucket;
     return bucket;
   };
 }

@@ -116,3 +116,14 @@ describe("2-B7-01 the opening page's foot lines are margin print", () => {
     expect(all).toContain("copyright of an invented society");
   });
 });
+
+describe("2-B7-02 a roman numeral is not a lead-in", () => {
+  const prose: Row[] = [...PROSE, ...PROSE].map((t): Row => [t]);
+  it("keeps 'III. Results and Discussion' as a heading", () => {
+    const pages = [
+      pageOf(1, [...prose.slice(0, 6), ["III. Results and Discussion", { fontName: "bold" }], ...prose.slice(6)]),
+      pageOf(2, prose),
+    ];
+    expect((buildOutline(pages).sections ?? []).map((s) => s.heading)).toContain("III. Results and Discussion");
+  });
+});

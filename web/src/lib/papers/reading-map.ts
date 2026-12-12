@@ -18,7 +18,7 @@
 import { tokenize } from "@/lib/scoring/tokenize";
 import { canonicalize, expandTerm, isGenericTerm, termMatches, termOccurrences } from "@/lib/scoring/term-expand";
 import { parseBlockMarker } from "@/lib/text/math";
-import { headingNumber, numbersHeading, type ExtractedDocument, type ExtractedEquation, type ExtractedSection, type ExtractedCodeBlock } from "./html-text";
+import { headingNumber, isOrdinalHeading, numbersHeading, type ExtractedDocument, type ExtractedEquation, type ExtractedSection, type ExtractedCodeBlock } from "./html-text";
 // Type only: erased at runtime, so `reading.ts` can import this module
 // without the two importing each other.
 import type { ReadingEquation } from "./reading";
@@ -303,11 +303,14 @@ export function readingMapOf(rendered: readonly ReadableSection[]): ReadingMap {
   // P10-04: the rows still open above this one — each with the level it was given — so the nearest
   // shallower row before a row is its parent.
   const open: Array<{ id: string; level: 1 | 2 | 3 }> = [];
+  // 2-B7-02: the level of the latest numbered heading, which a "(1)" heading under it sits one level below.
+  let numberedLevel: 1 | 2 | 3 | null = null;
   const sections = rendered.map(({ id, section, paragraphs }): ReadingMapSection => {
     const words = paragraphs.reduce((sum, paragraph) => sum + wordCount(paragraph), 0);
     totalWords += words;
     // P12-75: an unnumbered part heading and its sub-headings carry the depth the outline gave them.
-    const level = section.level ?? levelOf(section.heading);
+    const level = section.level ?? levelOf(section.heading, numberedLevel);
+    if (section.level === undefined && headingNumber(section.heading ?? "") !== null) numberedLevel = level;
     while (open.length > 0 && open[open.length - 1].level >= level) open.pop();
     const parentId = open[open.length - 1]?.id;
     open.push({ id, level });
@@ -331,7 +334,9 @@ export function readingMapOf(rendered: readonly ReadableSection[]): ReadingMap {
 }
 
 /** P10-04: a heading's level — the parts of its number ("2." 1, "2.1" 2, "2.1.1" 3, deeper 3); no number, 1. */
-function levelOf(heading: string): 1 | 2 | 3 {
+function levelOf(heading: string, under: 1 | 2 | 3 | null = null): 1 | 2 | 3 {
+  // 2-B7-02: "(1)", "(a)", "(iv)" is a child of the nearest numbered heading above it.
+  if (under !== null && isOrdinalHeading(heading)) return Math.min(3, under + 1) as 2 | 3;
   const number = headingNumber(heading);
   const depth = number ? number.split(".").length : 1;
   return depth >= 3 ? 3 : depth === 2 ? 2 : 1;

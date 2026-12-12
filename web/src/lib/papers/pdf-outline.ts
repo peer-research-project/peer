@@ -1885,6 +1885,8 @@ const ABBREVIATION = /^(?:figs?|eqs?|refs?|vol|sec|etc|resp|approx|inc|ltd|mrs|p
  */
 function opensWithLeadIn(text: string): boolean {
   const word = LEAD_IN.exec(text)?.[1].match(/(\p{L}+)$/u)?.[1];
+  // 2-B7-02 (G2): "III." is a roman numeral that numbers a part ("III. Results and Discussion"), not a lead-in.
+  if (word !== undefined && /^[IVX]+$/.test(word)) return false;
   return !!word && word.length >= 3 && !ABBREVIATION.test(word);
 }
 
