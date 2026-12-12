@@ -1406,8 +1406,14 @@ const MARGIN_PRINT_ROWS = 8;
  * repetition marks them as furniture, and they landed in the middle of the
  * sentence that crosses the page break.
  */
-function marginPrintOf(lines: PdfLine[], body: { size: number; font: string }): (line: PdfLine) => boolean {
+function marginPrintOf(
+  lines: PdfLine[],
+  body: { size: number; font: string },
+  furniture: Set<string> = new Set<string>(),
+  scan = false,
+): (line: PdfLine) => boolean {
   const footnote = footnoteOf(lines, body);
+  const foot = scan ? new Set<PdfLine>() : openingFootOf(lines, body, furniture);
   const edges = new Map<number, { top: number; bottom: number }>();
   for (const line of lines) {
     if (line.size < body.size * FULL_SIZE_RATIO) continue;
@@ -1429,10 +1435,45 @@ function marginPrintOf(lines: PdfLine[], body: { size: number; font: string }): 
     rows.set(key, (rows.get(key) ?? new Set<number>()).add(Math.round(line.y / 3)));
   }
   return (line) => {
-    if (footnote.has(line)) return true;
+    if (footnote.has(line) || foot.has(line)) return true;
     const side = sideOf(line);
     return side !== null && (rows.get(`${line.page}:${side}`)?.size ?? 0) <= MARGIN_PRINT_ROWS;
   };
+}
+
+/** The DOI line shares its row with the folio: a short line within this many points of the lowest furniture row. */
+const FOOT_ROW_REACH = 2;
+const FOOT_ROW_MAX_CHARS = 60;
+
+/**
+ * 2-B7-01 (G2): the opening page's foot lines. A journal prints its copyright line ("This journal is (c) ...") and a
+ * DOI on page 1 only, at the body's size and in a face of its own, so no repetition marks them as furniture and the
+ * face test made a heading of the line, which then cut the sentence that crosses the page break. They are the lines
+ * (a) strictly below the lowest furniture row of the opening page and not set in the body's face and size, or (b) on
+ * that same row, not furniture themselves, and short (the DOI beside the folio). Opening page only: the same rule on
+ * every page took real prose lines. Never on a scan (`buildOutline` passes `scan`): there "not the body's face" is
+ * true of every line.
+ */
+function openingFootOf(lines: PdfLine[], body: { size: number; font: string }, furniture: Set<string>): Set<PdfLine> {
+  const foot = new Set<PdfLine>();
+  let opening = Infinity;
+  for (const line of lines) opening = Math.min(opening, line.page);
+  const page = lines.filter((line) => line.page === opening && !line.block);
+  let lowest = Infinity;
+  for (const line of page) if (isFurniture(line, furniture)) lowest = Math.min(lowest, line.y);
+  if (lowest === Infinity) return foot;
+  const inBody = (line: PdfLine) => line.font === body.font && Math.abs(line.size - body.size) <= BODY_SIZE_SLACK;
+  // The furniture row must stand under the page's text: a head at the top of the page is furniture too, and everything
+  // under it is not foot.
+  let lastProse = Infinity;
+  for (const line of page) if (inBody(line) && line.text.trim().length >= PROSE_LINE_MIN) lastProse = Math.min(lastProse, line.y);
+  if (lowest >= lastProse) return foot;
+  for (const line of page) {
+    if (isFurniture(line, furniture)) continue;
+    if (line.y < lowest - FOOT_ROW_REACH && !inBody(line)) foot.add(line);
+    else if (Math.abs(line.y - lowest) <= FOOT_ROW_REACH && line.text.trim().length <= FOOT_ROW_MAX_CHARS) foot.add(line);
+  }
+  return foot;
 }
 
 /** C P12-74 (M6): a footnote opens with its marker: a digit or one of the footnote symbols, directly before a letter
@@ -3124,7 +3165,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     const head = headingOf(line, body);
     return head !== null && FRONT_MATTER_END.has(canonicalizeHeading(head));
   });
-  const isMarginPrint = marginPrintOf(lines, body);
+  const isMarginPrint = marginPrintOf(lines, body, furniture, scan);
   // P12-51 (O6): a paper that names neither starts at its opening, found by its style; what stands above
   // it is the cover. The opening is read as text before the first heading, a section with no heading.
   const start = firstNamed > 0 ? firstNamed : firstNamed < 0 ? openingStart(lines, body, furniture, isMarginPrint) : 0;

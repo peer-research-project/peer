@@ -86,3 +86,33 @@ describe("1-B2-05 a running head the OCR spaced differently on every page is one
     expect(joined).not.toMatch(/CRYSTALLIZATION|E L E C T R O/);
   });
 });
+
+describe("2-B7-01 the opening page's foot lines are margin print", () => {
+  const FOOT = "This journal is the copyright of an invented society 2001";
+  const body = (n: number): Row[] => [...PROSE, ...PROSE].map((t, i): Row => [i === 11 && n === 1 ? "using the plasma instru-" : t]);
+  const makePages = (font: string) => {
+    const folio = (n: number): Row => [String(629 + n), { y: 40, x: 300 }];
+    const p1 = pageOf(1, body(1));
+    p1.items.push(item(...(folio(1) as [string, Partial<PdfTextItem>])));
+    p1.items.push(item(FOOT, { y: 28, fontName: font }));
+    const rest = [2, 3, 4].map((n) => {
+      const p = pageOf(n, n === 2 ? [["mentation of the sample was run twice."], ...body(n).slice(1)] : body(n));
+      p.items.push(item(String(629 + n), { y: 40, x: 300 }));
+      return p;
+    });
+    return [p1, ...rest];
+  };
+
+  it("keeps the foot line out of the headings and the text, and the sentence it cut reads whole", () => {
+    const out = buildOutline(makePages("bold"));
+    const all = (out.sections ?? []).map((s) => `${s.heading ?? ""}|${s.text ?? ""}`).join("\n");
+    expect(all).not.toContain("copyright of an invented society");
+    expect(out.sections?.map((s) => s.heading).filter(Boolean)).toEqual([]);
+    expect(all).toContain("instrumentation");
+  });
+
+  it("leaves a foot line set in the body's own face and size alone", () => {
+    const all = (buildOutline(makePages("body")).sections ?? []).map((s) => s.text ?? "").join("\n");
+    expect(all).toContain("copyright of an invented society");
+  });
+});
