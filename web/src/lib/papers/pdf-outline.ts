@@ -854,6 +854,52 @@ function exponentsOf(runs: PdfTextItem[], from: number, to: number): number[] {
   return found;
 }
 
+/** A lowered run and a raised run that start within this many em of each other are one stacked pair. */
+const STACK_EM = 0.3;
+/** A run that shows something: a letter, a digit, a sign or a mark (an invisible operator is not one). */
+const SHOWS = /[\p{L}\p{N}\p{S}\p{P}]/u;
+
+/**
+ * Where a subscript and a superscript are printed one above the other at the same x ("ν" with m under and 2/3 above),
+ * the PDF stores them in either order, and sorted by x the lowered run lands in the middle of the raised mark and cuts it
+ * ("ν ²m/3"). A lowered run that cuts a raised mark in two this way is moved ahead of the raised runs, which become
+ * one mark: raised runs that show something right before it and right after it, the second starting where the first
+ * ends, the one before it starting at the lowered run's x, and the lowered run a letter label. Any other lowered run
+ * is left where it is. `heads` are the first runs of those groups, `lows` the lowered runs. The subscript stands on
+ * its base: the sliver of a space the PDF stores between them is not a word break.
+ */
+function stackedOrder(
+  runs: PdfTextItem[],
+  raised?: ReadonlySet<PdfTextItem>,
+  lowered?: ReadonlySet<PdfTextItem>,
+): { runs: PdfTextItem[]; heads: Set<PdfTextItem>; lows: Set<PdfTextItem> } {
+  const heads = new Set<PdfTextItem>();
+  const lows = new Set<PdfTextItem>();
+  if (!raised?.size || !lowered?.size) return { runs, heads, lows };
+  let out = runs;
+  for (const low of runs) {
+    if (!lowered.has(low) || !low.str.trim()) continue;
+    const at = out.indexOf(low);
+    // Only a lowered run that cuts a raised mark in two: raised runs right before it and right after it.
+    let from = at;
+    while (from > 0 && raised.has(out[from - 1])) from--;
+    let to = at + 1;
+    while (to < out.length && raised.has(out[to])) to++;
+    if (!out.slice(from, at).some((r) => SHOWS.test(r.str)) || !out.slice(at + 1, to).some((r) => SHOWS.test(r.str))) continue;
+    const group = [...out.slice(from, at), ...out.slice(at + 1, to)];
+    // The raised mark runs on across it: the raised run after it starts where the one before it ends.
+    const next = out.slice(at + 1, to).find((r) => SHOWS.test(r.str));
+    const prev = out.slice(from, at).reverse().find((r) => SHOWS.test(r.str));
+    if (!next || !prev || next.x - (prev.x + (prev.width || 0)) > STACK_EM * low.height) continue;
+    // The pair is a letter label (a subscript "m", "s") under an exponent that opens at its x.
+    if (!/^\p{L}+$/u.test(low.str.trim()) || Math.abs(out[at - 1].x - low.x) > STACK_EM * low.height) continue;
+    out = [...out.slice(0, from), low, ...group, ...out.slice(to)];
+    heads.add(group[0]);
+    lows.add(low);
+  }
+  return { runs: out, heads, lows };
+}
+
 /**
  * Runs read left to right as one line. A citation number raised above the line
  * (`raised`) is left out when it stands after a word or the end of a clause —
@@ -894,6 +940,9 @@ function lineOf(
   raised?: ReadonlySet<PdfTextItem>,
   lowered?: ReadonlySet<PdfTextItem>,
 ): PdfLine | null {
+  // A subscript and a superscript stacked at one x: the subscript first, the superscript one mark after it.
+  const stack = stackedOrder(runs, raised, lowered);
+  runs = stack.runs;
   // P12-70: a row a drop cap heads, if it is one.
   const capRow = capRowOf(runs);
   let capWasJoined = false;
@@ -941,7 +990,7 @@ function lineOf(
       const mark = runs.slice(i, end).map((run) => run.str).join("").trim();
       const shape = mark.length <= CITATION_MARK_MAX && CITATION_MARK.test(mark);
       const before = text.trimEnd();
-      if (shape && CITED.test(before) && !(mark.length === 1 && (RATIO_GROUP.test(before) || MATH_GROUP.test(before)))) {
+      if (!stack.heads.has(item) && shape && CITED.test(before) && !(mark.length === 1 && (RATIO_GROUP.test(before) || MATH_GROUP.test(before)))) {
         const last = runs[end - 1];
         // The space a raised run carried is the one the next word needs.
         if (text && /\s$/.test(last.str) && !/\s$/.test(text)) text += " ";
@@ -955,6 +1004,11 @@ function lineOf(
       // in it ("st", "2a", "1/2", "0−4 μm") leave it as the PDF has it.
       const whole = !!mark && [...mark].every((c) => c in SUPERSCRIPT);
       superscripts = text.trim() && whole ? judged : -1;
+      // The mark stacked over a subscript is an exponent, a fraction of one ("2/3") included: written in superscripts
+      // with the plain slash between ("νm²/³"; the fraction slash is stripped downstream), it cannot be read as a digit of the subscript or of the word before it.
+      if (stack.heads.has(item) && mark && text.trim() && [...mark].every((c) => c in SUPERSCRIPT || c === "/")) {
+        superscripts = judged;
+      }
       // A mark with letters in it is written flat, bar the exponent or charge raised again above one of its
       // runs: "ab" + "3+" is "ab³⁺" (P9-37).
       if (text.trim() && mark && !whole) for (const j of exponentsOf(runs, i, end)) exponents.add(j);
@@ -1001,11 +1055,11 @@ function lineOf(
     // P12-70: a drop cap is joined to the word it starts ("S" + "econdary"), though the page leaves the gap of its padding.
     const capJoined = capRow !== undefined && i === capRow.next && gap <= capRow.size * CAP_WORD_GAP_EM && CAP_CONTINUES.test(item.str);
     if (capJoined) capWasJoined = true;
-    const joined = isMark || (tied && gap < MARK_REACH_EM * item.height) || i === labelFrom || argument || subscript || capJoined;
+    const joined = isMark || (tied && gap < MARK_REACH_EM * item.height) || i === labelFrom || argument || subscript || capJoined || stack.lows.has(item);
     if (!joined && text && Number.isFinite(cursor) && gap > Math.max(1, item.height * 0.18) && !/\s$/.test(text)) {
       text += " ";
     }
-    if (argument) text = text.trimEnd();
+    if (argument || stack.lows.has(item)) text = text.trimEnd();
     // A mark sits on the glyph before it: the last that is not a mark itself.
     const base = text.replace(COMBINING_TAIL, "").slice(-1);
     let written = (i <= superscripts || exponents.has(i)) && raised?.has(item) ? [...item.str].map((c) => SUPERSCRIPT[c] ?? c).join("") : item.str;
