@@ -2519,6 +2519,24 @@ function readsAsFragment(line: PdfLine, text: string, before: PdfLine | undefine
   return false;
 }
 
+/** H-5 (round 4): a title, a full stop and a dash run: ".--", ".---", ".—", ". —", ".–". */
+const RUN_IN_TITLE = /^(\p{Lu}[\p{L} '\u2019~\]-]{2,59}?)\.\s*(?:-{2,3}|[\u2013\u2014]-?)\s*(.*)$/u;
+
+/**
+ * H-5 (round 4), scans only: a paragraph that opens with its own printed title and a dash run
+ * ("Model of dendrite initiation.--The model proposed is ...", a journal's run-in subheading). The title (3 to 60 letters,
+ * opens with a capital, 10 words or fewer, no digit, no finite verb: not a sentence) is the heading; the rest of the line is
+ * the paragraph's first words. Letter-spaced words in the title are kept as the OCR read them (no safe helper joins them).
+ * A title that opens with "(ii)" or a lowercase letter is not taken.
+ */
+function runInTitleOf(text: string): { title: string; rest: string } | null {
+  const m = RUN_IN_TITLE.exec(text.trim().replace(/\s+/g, " "));
+  if (!m) return null;
+  const title = m[1].trim();
+  if (title.length < 3 || title.split(" ").length > 10 || FINITE_VERB.test(title) || CAPTION.test(title)) return null;
+  return { title, rest: m[2] };
+}
+
 const opensLowercase = (text: string): boolean => /^\p{Ll}/u.test(text.replace(GLYPH_LEAD, ""));
 
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
@@ -3883,6 +3901,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // that names a structural bucket (limitations, references, acknowledgments, supplementary, abstract) ends it.
   let group: { canonical: string; size: number } | null = null;
   let headingSize = 0;
+  // H-5 (round 4): the heading now open is a run-in title (a scan's printed subsection title in front of its paragraph).
+  let headingRunIn = false;
 
   // P7-18 (F3): every heading takes its place in the numbering, a heading with nothing under it
   // too ("2. RESULTS AND DISCUSSION" holds only its subsections and is no section), so "2.1 …"
@@ -3912,6 +3932,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
         level = 1;
       }
     }
+    // H-5 (round 4): a run-in title under an ordinary heading is a sub-heading of it.
+    if (headingRunIn && level === undefined && sections.some((section) => section.heading !== undefined)) level = 2;
     if (text.trim().length > 0) {
       sections.push({ heading: heading ?? undefined, canonical, page, text, ...(level === 2 ? { level } : {}) });
     } else if (heading !== null && reading && level === 1) {
@@ -3977,14 +3999,16 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       if (full.length > 0) figureCaptions.push({ ...caption, caption: full });
       continue;
     }
-    let next = headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
+    // H-5 (round 4): a scan's paragraph that opens with a printed run-in title.
+    const runIn = scan ? runInTitleOf(line.text) : null;
+    let next = runIn?.title ?? headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
     if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // H-1 (round 4): on a scan, a row that reads as a piece of a sentence is prose, not a heading.
-    if (next && scan && !sectionNumberOf(next) && readsAsFragment(line, next, read[i - 1], read[i + 1], pitch, body) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
+    if (next && scan && !runIn && !sectionNumberOf(next) && readsAsFragment(line, next, read[i - 1], read[i + 1], pitch, body) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // A long, ordinary-size line in an alternate font immediately following
     // prose is usually a continuation with inline emphasis, not a heading.
     const previousProse = held.at(-1);
-    if (next && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && previousProse?.page === line.page && previousProse.font === body.font && previousProse.y > line.y && previousProse.y - line.y <= body.size * 1.35) next = null;
+    if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && previousProse?.page === line.page && previousProse.font === body.font && previousProse.y > line.y && previousProse.y - line.y <= body.size * 1.35) next = null;
     // A numbered heading can wrap onto a lowercase line in the same face.
     if (!next && heading !== null && sectionNumberOf(heading) && line.font !== body.font && wrapsHeading(lastHeading, line, line.text)) {
       heading = joinLines(heading, line.text.trim(), vocab);
@@ -3993,16 +4017,19 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       continue;
     }
     if (next) {
-      if (heading !== null && wrapsHeading(lastHeading, line, next)) {
+      if (heading !== null && !runIn && wrapsHeading(lastHeading, line, next)) {
         heading = joinLines(heading, next, vocab);
       } else {
         flush();
         heading = next;
         headingSize = line.size;
+        headingRunIn = runIn !== null;
         page = line.page;
         opensTail = false;
       }
-      lastHeading = line;
+      lastHeading = runIn ? null : line;
+      // H-5: what follows the title on its line is the paragraph's first words; nothing of the line is lost.
+      if (runIn && runIn.rest.length > 0 && next === runIn.title) held.push({ ...line, text: runIn.rest });
       canonical = canonicalizeHeading(heading);
       // The argument ends at the references, the acknowledgements or an
       // appendix, or at the end matter a journal prints after it (associated

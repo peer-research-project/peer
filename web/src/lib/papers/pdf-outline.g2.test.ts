@@ -416,3 +416,34 @@ describe("H-3 / H-4 (round 4) a scan's capitals titles nest the mixed-case title
     expect(levels(none).filter(([, l]) => l === 2)).toEqual([]);
   });
 });
+
+describe("H-5 (round 4) a scan's paragraph that opens with a printed run-in title", () => {
+  // Page 2: a heading in its own face, then a paragraph in the body face whose first line is `opening`, then prose.
+  const build = (opening: string, scan: boolean): PdfPageText[] =>
+    [1, 2, 3, 4].map((n) => {
+      const body = scan ? `page-${n}-font` : "shared-font";
+      const alt = scan ? `page-${n}-italic` : "shared-italic";
+      const prose = (top: number): Row[] => PROSE.map((t, i): Row => [t, { fontName: body, height: 11, y: top - i * 12 }]);
+      const rows: Row[] = [...prose(780)];
+      if (n === 2) rows.push(["Experimental", { fontName: alt, height: 11, y: 690 }], [opening, { fontName: body, height: 11, y: 666 }], ...prose(654));
+      return { page: n, items: rows.map(([t, at]) => item(t, at)) };
+    });
+  const sectionsOf = (pages: PdfPageText[]) => buildOutline(pages).sections ?? [];
+
+  it("makes the title the heading (level 2 under its section) and keeps the rest of the line as the paragraph's first words", () => {
+    const got = sectionsOf(build("Model of the cell.--The cell was sealed under argon", true));
+    const row = got.find((s) => s.heading === "Model of the cell");
+    expect(row?.level).toBe(2);
+    expect(row?.text).toContain("The cell was sealed under argon");
+    expect(row?.text).not.toContain("--");
+    expect(got.find((s) => s.heading === "Experimental")).toBeTruthy();
+  });
+
+  it("takes the dash forms, and leaves a born-digital paper and non-titles alone", () => {
+    expect(sectionsOf(build("Procedure.\u2014Following the insertion of the electrode", true)).map((s) => s.heading)).toContain("Procedure");
+    expect(sectionsOf(build("Model of the cell.--The cell was sealed under argon", false)).map((s) => s.heading)).not.toContain("Model of the cell");
+    for (const opening of ["model of the cell.--the cell was sealed", "Fig. 3.--The cell was sealed under argon", "The cell was sealed under argon and was found tight.--Then", "Run 2.--The cell was sealed under argon"]) {
+      expect(sectionsOf(build(opening, true)).map((s) => s.heading).filter((h) => h && !["Experimental"].includes(h))).toEqual([]);
+    }
+  });
+});
