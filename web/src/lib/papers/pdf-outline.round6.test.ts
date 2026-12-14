@@ -77,6 +77,16 @@ describe("item 1 (A5 D2): a book's chapter numbering that starts again in a face
   });
 });
 
+describe("item 3 (A5 D2): a sub-heading set at the body's size under a larger heading keeps its row", () => {
+  it("keeps a long italic sub-heading that wraps in its own face, unlike a paragraph's italic opening words", () => {
+    const pages = [
+      page(1, [...prose(), ...prose(), PRE("1 Results"), ITAL("Synthesis and electrochemical characterization of"), { text: "Quillwort films", kind: "ital", gap: 13 }, GAP(PROSE[0]), ...prose()]),
+      page(2, [...prose(), ...prose()]),
+    ];
+    expect((buildOutline(pages).sections ?? []).map((s) => s.heading).some((h) => (h ?? "").startsWith("Synthesis and electrochemical characterization of"))).toBe(true);
+  });
+});
+
 describe("item 2 (A5 D2): a scan's run-in title that wraps onto a second line is taken whole", () => {
   // Page 2: a heading in its own face, a title that wraps, then prose; each page has fonts of its own (a scan).
   const build = (first: string, second: string, scan = true): PdfPageText[] =>
