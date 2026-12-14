@@ -3,7 +3,7 @@ import { UNREADABLE_GLYPH } from "@/lib/text/unreadable";
 import { cffGlyphFacts, glyphFactsOf } from "./font-repair";
 import { buildCff, unmappedFontPdf, type TestGlyph } from "./font-repair.test-helper";
 import { isSpaceGlyphName, textOfGlyphName } from "./glyph-names";
-import { extractPdfTextFromBytes } from "./pdf-text";
+import { extractPdfTextFromBytes, readPages } from "./pdf-text";
 
 // Ruling 23 (round 5, A4 N2): a glyph pdf.js hands over as a SPACE although it has ink is put back, never dropped.
 // Synthetic PDFs only (ruling 9). pdf.js drops a white-space glyph from the text it returns (it only moves along),
@@ -123,5 +123,39 @@ describe("glyphs handed over as spaces (ruling 23)", () => {
     expect(textOfGlyphName("toString")).toBeNull();
     for (const name of ["space", "nbspace", "thinspace", "uni00A0", "uni2009", ".notdef"]) expect(isSpaceGlyphName(name)).toBe(true);
     for (const name of ["bar", "infinity", "p12", "uni2223"]) expect(isSpaceGlyphName(name)).toBe(false);
+  });
+});
+
+describe("a restored glyph joins the row of its neighbour and never changes a display's band (ruling 26)", () => {
+  const bars = (denominator: string, barX = 305) =>
+    frame([
+      { font: "H", text: "Hence the step rate follows from the relation", x: 72, top: 226 },
+      { font: "H", text: "a b c d", x: 200, top: 244 },
+      { font: "H", text: "x =", x: 150, top: 256 },
+      { font: "H", text: "(8)", x: 480, top: 256 },
+      { font: "H", text: denominator, x: 190, top: 268 },
+      { font: "A", text: FF, x: barX, top: 266 },
+    ]);
+
+  it("a bar set a little off its neighbour's baseline takes that baseline and height", async () => {
+    const pdf = unmappedFontPdf({ name: "DMathTwelve", glyphs: mark(219, true) }, null, bars("p q r s t u v w x y z"));
+    const page = (await readPages(pdf))[0];
+    const bar = page.items.find((i) => i.str === "|");
+    const mate = page.items.find((i) => i.str.startsWith("p q r"));
+    expect(bar).toBeDefined();
+    expect(mate).toBeDefined();
+    expect(bar!.y).toBe(mate!.y);
+    expect(bar!.height).toBeLessThanOrEqual(mate!.height);
+  });
+
+  it("a denominator row of single letters is not a line of prose because a bar made it longer; the equation keeps its box", async () => {
+    const { doc, text } = await read(unmappedFontPdf({ name: "DMathTwelve", glyphs: mark(219, true) }, null, bars("p q r s t u v w x y z a b c d e f g h", 372)));
+    const eq = doc.equations?.find((e) => e.number === "(8)");
+    expect(eq?.box).toBeDefined();
+    // The page is 842 high: the box reaches the denominator row (top 268) and the numerator row above (top 244).
+    expect(eq!.box![1]).toBeLessThan(842 - 268);
+    expect(eq!.box![3]).toBeGreaterThan(842 - 244);
+    expect(text).not.toContain("p q r s t u");
+    // 19 letters are under the length (20) that makes a row of letters prose; the bar is the 20th character.
   });
 });

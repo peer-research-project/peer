@@ -1928,6 +1928,8 @@ const BOX_TIGHT_BELOW = 0.3;
 /** A row of this many characters (white space not counted), this share of them letters, is prose however its words run together. */
 const BAND_ALPHA_MIN = 20;
 const BAND_ALPHA_SHARE = 0.75;
+/** ... and holds a run of this many letters in a row (a denominator's symbols are broken up by operators and brackets). */
+const BAND_RUN_MIN = 7;
 /** A band is at most this many body sizes tall; past it the box is not drawn (a picture of the wrong thing is worse than none). */
 const BAND_MAX = 16;
 /** A row of notation beside the equation (a numerator that ends where the equation starts) is in its box within this many points. */
@@ -1993,7 +1995,15 @@ function isProseShape(line: PdfLine, ctx: BandContext, column: BandColumn): bool
   if (words.length >= 3) return true;
   // A long row that is nearly all letters is a line of words a font ran together ("compositionsx,andx2isgivenby"), not notation.
   const compact = line.text.replace(/\s+/g, "");
-  if (compact.length >= BAND_ALPHA_MIN && (compact.match(/\p{L}/gu)?.length ?? 0) >= compact.length * BAND_ALPHA_SHARE && line.size <= ctx.body.size * BOX_PROSE_SIZE_MAX) return true;
+  // Words run together make long letter runs inside one token; a denominator's symbols ("φiφj−βνDνN(crit)ze|η|") do not, however many letters it holds.
+  if (
+    compact.length >= BAND_ALPHA_MIN &&
+    (compact.match(/\p{L}/gu)?.length ?? 0) >= compact.length * BAND_ALPHA_SHARE &&
+    (line.text.match(/\p{L}+/gu) ?? []).some((run) => run.length >= BAND_RUN_MIN) &&
+    line.size <= ctx.body.size * BOX_PROSE_SIZE_MAX
+  ) {
+    return true;
+  }
   // A row that ends in a colon introduces the display, and one that opens with "where" or "and" carries the sentence on: the
   // sentence's, flush with the column or not (two columns merged into one row put the column's edge far to the left).
   if (/:\s*$/.test(line.text) && words.some((w) => w.length >= 4)) return true;

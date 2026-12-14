@@ -810,19 +810,29 @@ export class FontRepair {
         continue;
       }
       let at = -1;
-      let beside = false;
+      let mate = -1;
       for (let i = 0; i < out.length; i++) {
         const item = out[i] as T;
         if (Math.abs(item.y - plan.y) > 0.35 * height || item.str.trim() === "") continue;
-        if (item.x <= plan.x + 0.05 * height && plan.x <= item.x + item.width + 3 * height) {
-          at = i;
-          beside = true;
-        } else if (item.x > plan.x && item.x <= plan.x + plan.advance + 3 * height) beside = true;
+        const near = item.x <= plan.x + 0.05 * height && plan.x <= item.x + item.width + 3 * height;
+        if (near) at = i;
+        if (!near && !(item.x > plan.x && item.x <= plan.x + plan.advance + 3 * height)) continue;
+        // The neighbour whose baseline is nearest (a script beside it is not the line's own), the taller one on a tie.
+        const m = mate >= 0 ? (out[mate] as T) : null;
+        const better =
+          m === null ||
+          Math.abs(item.y - plan.y) < Math.abs(m.y - plan.y) - 0.05 ||
+          (Math.abs(Math.abs(item.y - plan.y) - Math.abs(m.y - plan.y)) <= 0.05 && item.height > m.height);
+        if (better) mate = i;
       }
       // A glyph with no text beside it on its line (a piece of a tall bracket or radical in a display) stays dropped,
       // as pdf.js had it: set on a row of its own it would split the equation it belongs to.
-      if (!beside) continue;
-      const item = { str, fontName: plan.font, x: plan.x, y: plan.y, height: plan.height, width: plan.advance } as RepairItem as T;
+      if (mate < 0) continue;
+      // Ruling 26: it joins its neighbour's row, on the neighbour's own baseline and height. A glyph set a hair off the
+      // baseline (a bracket piece, a bar) is not allowed to open a row of its own, or to chain two rows (a prose line of
+      // the other column and an equation's) into one, so the band of the display around it would be cut.
+      const mateItem = out[mate] as T;
+      const item = { str, fontName: plan.font, x: plan.x, y: mateItem.y, height: Math.min(plan.height, mateItem.height), width: plan.advance } as RepairItem as T;
       out.splice(at + 1, 0, item);
     }
     return out;
