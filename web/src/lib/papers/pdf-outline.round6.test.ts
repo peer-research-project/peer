@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { buildOutline, type PdfPageText, type PdfTextItem } from "./pdf-outline";
+
+// Round 6 (C-6b, ruling 27): synthetic rows only (a book about quillwort cells; no sentence of any real paper).
+
+function item(str: string, at: Partial<PdfTextItem> = {}): PdfTextItem {
+  return { str, height: 10, width: str.length * 4.6, fontName: "body", x: 100, y: 500, ...at };
+}
+type Kind = "body" | "pre" | "chap";
+const STYLE: Record<Kind, Partial<PdfTextItem>> = {
+  body: {},
+  pre: { height: 12 }, //                       a preface heading: 12 pt in the body's face
+  chap: { height: 11, fontName: "display" }, // a chapter's heading: its own face
+};
+interface Row {
+  text: string;
+  kind?: Kind;
+  gap?: number;
+}
+function page(n: number, rows: Row[], top = 780): PdfPageText {
+  let y = top;
+  return {
+    page: n,
+    items: rows.map((row, i) => {
+      y -= i === 0 ? 0 : (row.gap ?? 14);
+      return item(row.text, { y, ...STYLE[row.kind ?? "body"] });
+    }),
+  };
+}
+const P = (text: string): Row => ({ text });
+const PRE = (text: string): Row => ({ text, kind: "pre", gap: 28 });
+const CH = (text: string): Row => ({ text, kind: "chap", gap: 28 });
+const WRAP = (text: string): Row => ({ text, kind: "chap", gap: 13 });
+const GAP = (text: string): Row => ({ text, gap: 28 });
+const PROSE = [
+  "The cells were cycled between the limits that the supplier gave for them",
+  "and the capacity that was measured at each rate is shown in the table",
+  "where the first column holds the rate and the second holds the capacity",
+  "of the film that was made on the same day as the one that was tested.",
+];
+const prose = (): Row[] => PROSE.map(P);
+
+function book(): PdfPageText[] {
+  return [
+    page(1, [
+      ...prose(), ...prose(),
+      PRE("1 How to Use This Book"), ...prose(),
+      PRE("2 Symbols and Units"), ...prose(),
+      PRE("3 Terms of Art"), ...prose(),
+    ]),
+    page(2, [
+      ...prose(),
+      CH("1.1 Opening Remarks"), ...prose(),
+      CH("1.2 Practical Parameters"), ...prose(),
+      CH("1.2.3 The Maximum Theoretical Energy"), GAP(PROSE[0]), ...prose(),
+      CH("1.2.4 Variation of the Voltage as Cells are Discharged"), WRAP("and Recharged"), GAP(PROSE[1]), ...prose(),
+    ]),
+  ];
+}
+
+describe("item 1 (A5 D2): a book's chapter numbering that starts again in a face of its own", () => {
+  it("keeps the chapter's numbered headings, a wrapped one as one row", () => {
+    const heads = (buildOutline(book()).sections ?? []).map((s) => s.heading);
+    expect(heads).toContain("1.2.3 The Maximum Theoretical Energy");
+    expect(heads).toContain("1.2.4 Variation of the Voltage as Cells are Discharged and Recharged");
+    expect(heads.some((h) => h === "and Recharged")).toBe(false);
+  });
+});
