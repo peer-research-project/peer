@@ -20,7 +20,7 @@ import type { ReadingEquation } from "@/lib/papers/reading";
 import { splitMath } from "@/lib/text/math";
 import { citationRanges, firstKeyword } from "./keyword-emphasis";
 import { IconCheck, IconCopy } from "@/components/icons";
-import { equationName, fetchEquationPicture, isTextOnlyEquation, textLayerLabel } from "./equation-picture";
+import { equationName, fetchEquationPicture, isTextOnlyEquation, TEX_TEXT, textLayerLabel } from "./equation-picture";
 import { useAnchorPresent } from "./reading-quality";
 import { ORIGINAL_PAGES_ANCHOR, ORIGINAL_PAGES_LINK } from "@/lib/papers/reading-quality";
 
@@ -246,7 +246,7 @@ function TextEquation({ equation }: { equation: ReadingEquation }) {
   const [status, setStatus] = useState("");
   const [copying, setCopying] = useState(false);
   const formula = useRef<HTMLDivElement>(null);
-  const tex = equation.latex || (equation.text && /\\[a-zA-Z]+|^\s*\$/.test(equation.text) ? equation.text : undefined);
+  const tex = equation.latex || (equation.text && TEX_TEXT.test(equation.text) ? equation.text : undefined);
   const source = tex || equation.text;
 
   useEffect(() => {

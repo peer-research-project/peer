@@ -21,12 +21,17 @@ export function equationName(equation: Pick<ReadingEquation, "number" | "page">)
   return `Equation${number ? ` ${number}` : ""}${equation.page ? `, page ${equation.page}` : ""}`;
 }
 
+/** Ruling 25 (round 5, A4 N6): a "$" at the start of a PDF's text is never a TeX mark — the PDF's text layer holds
+ *  characters, not TeX (a dollar amount, a "$"-shaped glyph read from a font). Only a backslash command marks text
+ *  as TeX here; an HTML paper's TeX arrives in `latex`. */
+export const TEX_TEXT = /\\[a-zA-Z]+/;
+
 /** Ruling 19 (round 4): a PDF equation with no picture — no TeX (an HTML or TeX paper's equations always carry it,
  *  or text that is TeX), no picture route (no box) — only text, or nothing, from the PDF's own text layer. Its text
  *  is never drawn as the equation. */
 export function isTextOnlyEquation(equation: Pick<ReadingEquation, "latex" | "text" | "imageUrl">): boolean {
   if (equation.latex || equation.imageUrl) return false;
-  return !(equation.text && /\\[a-zA-Z]+|^\s*\$/.test(equation.text));
+  return !(equation.text && TEX_TEXT.test(equation.text));
 }
 
 /** What the text layer of a picture-shown equation is called, or null when it is hidden. */

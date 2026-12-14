@@ -58,11 +58,29 @@ describe("a PDF equation with no box (ruling 19)", () => {
   it("HTML and TeX equations are unchanged: TeX is drawn, TeX-like text is drawn", () => {
     expect(isTextOnlyEquation({ latex: String.raw`\frac{1}{2}` })).toBe(false);
     expect(isTextOnlyEquation({ text: String.raw`\alpha + \beta` })).toBe(false);
-    expect(isTextOnlyEquation({ text: "$x=1$" })).toBe(false);
+    // Ruling 25 (round 5, A4 N6): a leading "$" in a PDF's text is no longer taken for TeX (it used to be: `$x=1$` was false here).
     expect(isTextOnlyEquation({ text: "x", imageUrl: "/u" })).toBe(false);
     expect(isTextOnlyEquation({ text: "J = A" })).toBe(true);
     const html = draw({ latex: String.raw`x = \frac{1}{2}`, number: "(1)", after: 0 });
     expect(html).toContain("reader-equation-formula");
     expect(html).not.toContain("picture not available");
+  });
+});
+
+// Ruling 25 (round 5, A4 N6): a no-box PDF equation whose text starts with "$" is the honest no-box view, never KaTeX.
+describe("a no-box PDF equation whose text starts with a dollar sign (ruling 25)", () => {
+  it.each(["$x=1$", "  $$J = A exp$$", "$12.50 per sample"])("%s: picture not available, text only collapsed, nothing drawn as the equation", (text) => {
+    expect(isTextOnlyEquation({ text })).toBe(true);
+    const html = draw(nobox(text));
+    expect(html).toContain("Equation (7): picture not available");
+    expect(html).not.toContain("reader-equation-formula");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("Text layer (may be wrong)");
+  });
+
+  it("an HTML paper's TeX is unchanged: latex with a dollar sign inside is still drawn", () => {
+    expect(isTextOnlyEquation({ latex: "$x=1$", text: "$x=1$" })).toBe(false);
+    const html = draw({ latex: "x = \\frac{1}{2}", number: "(1)", after: 0 });
+    expect(html).toContain("reader-equation-formula");
   });
 });
