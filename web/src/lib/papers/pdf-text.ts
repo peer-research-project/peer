@@ -34,7 +34,7 @@ import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { readBoundedResponse } from "./bounded-response";
 import { composeAccents } from "./accent-compose";
 import { markControlGlyphs } from "./control-glyphs";
-import { FontRepair, readPageOps, sweepUnlearned } from "./font-repair";
+import { FontRepair, readPageOps, sweepUnlearned, type StrayGlyph } from "./font-repair";
 import { countUnreadable } from "@/lib/text/unreadable";
 
 const FETCH_TIMEOUT_MS = 12_000;
@@ -245,17 +245,19 @@ async function readPdf(
     // The glyph codes behind this page's text (M2). Bounded: past the budget a page is read as pdf.js gave it,
     // and a font already known to be unmapped is marked instead of repaired there.
     let glyphs = null;
+    let strays: StrayGlyph[] = [];
     if (opsMs < OPS_BUDGET_MS && (n <= OCR_SAMPLE_PAGES || repair.needsOps(items.map((item) => item.fontName)))) {
       const started = performance.now();
       const read = await readPageOps(page, OPS);
       opsMs += performance.now() - started;
       glyphs = read?.glyphs ?? null;
+      strays = read?.strays ?? [];
       if (read && items.some((item) => item.str.trim() !== "")) {
         pagesRead++;
         if (read.invisibleText && read.fullPageImage) ocrPages++;
       }
     }
-    repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName));
+    repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName), strays);
   }
   const pages: PdfPageText[] = markControlGlyphs(repair.repair(rawItems), repair).map((items, i) => ({ page: i + 1, items: composeAccents(items) }));
   const embedded = pages.length > 0 ? await embeddedTitlesOf(doc) : [];

@@ -4,11 +4,20 @@
 // code to its glyph, and glyph names that are only the code ("C174"), the way the typesetter's fonts name them.
 // There is no /ToUnicode and no /Encoding in the font dictionary, so pdf.js can only print the code.
 
+import { CFF_STANDARD_STRINGS } from "./glyph-names";
+
 /** One glyph of a synthetic font: the code it is drawn for, its width (1/1000 em). */
 export interface TestGlyph {
   code: number;
   width: number;
+  /** The glyph has an outline (a small square) instead of being empty: a mark, not a space. */
+  ink?: boolean;
+  /** The glyph's name in the font program; a standard CFF name ("bar") is written as its standard string. Default: prefix + code. */
+  name?: string;
 }
+
+/** An outline of twelve bytes: move, then a small square, then end. Enough to count as ink. */
+const INK_CHARSTRING = [139 + 10, 139 + 10, 21, 139 + 50, 6, 139 + 50, 7, 139 - 50, 6, 139 - 50, 7, 14];
 
 function index(items: number[][]): number[] {
   if (items.length === 0) return [0, 0];
@@ -31,11 +40,18 @@ export function buildCff(fontName: string, glyphs: TestGlyph[], prefix = "C"): U
   const bytes = (s: string) => [...s].map((c) => c.charCodeAt(0));
   const header = [1, 0, 4, 1];
   const nameIndex = index([bytes(fontName)]);
-  const strings = index(glyphs.map((g) => bytes(`${prefix}${g.code}`)));
+  const names = glyphs.map((g) => g.name ?? `${prefix}${g.code}`);
+  // A standard name is written as its standard string id; any other name is a string of the font.
+  const custom = names.filter((n) => !CFF_STANDARD_STRINGS.includes(n));
+  const strings = index(custom.map(bytes));
   const gsubrs = index([]);
-  const charset = [0, ...glyphs.flatMap((_, i) => [((391 + i) >> 8) & 255, (391 + i) & 255])];
+  const sidOf = (n: string) => {
+    const std = CFF_STANDARD_STRINGS.indexOf(n);
+    return std >= 0 ? std : 391 + custom.indexOf(n);
+  };
+  const charset = [0, ...names.flatMap((n) => [(sidOf(n) >> 8) & 255, sidOf(n) & 255])];
   const encoding = [0, glyphs.length, ...glyphs.map((g) => g.code)];
-  const charStrings = index([[14], ...glyphs.map(() => [14])]);
+  const charStrings = index([[14], ...glyphs.map((g) => (g.ink ? INK_CHARSTRING : [14]))]);
   const topLength = 5 + 1 + 5 + 1 + 5 + 1 + 5 + 5 + 1;
   const topIndexLength = index([new Array(topLength).fill(0)]).length;
   const base = header.length + nameIndex.length + topIndexLength + strings.length + gsubrs.length;

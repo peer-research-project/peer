@@ -99,6 +99,7 @@ font files at build time and serves them from Peer's own site.
 | Data | Where | License |
 |---|---|---|
 | OpenAlex works sample | `web/src/lib/scoring/reference-idf.json`, built by `web/scripts/build-reference-idf.mjs` | CC0 1.0 (public domain) |
+| CFF standard strings (391 glyph names) and a subset of the Adobe Glyph List names | `web/src/lib/papers/glyph-names.ts` (names only, from the Adobe CFF specification, Technical Note 5176, and the Adobe Glyph List; cross-checked against the lists inside pdf.js, Apache-2.0) | public specification tables |
 
 Paper metadata that Peer fetches at run time (OpenAlex, arXiv, Semantic Scholar,
 DBLP, PubMed) is shown to readers but not stored in this repository.
