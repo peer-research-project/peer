@@ -4292,6 +4292,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     // prose is usually a continuation with inline emphasis, not a heading.
     const previousProse = held.at(-1);
     if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && previousProse?.page === line.page && previousProse.font === body.font && previousProse.y > line.y && previousProse.y - line.y <= body.size * 1.35) next = null;
+    // Round 6 (C-6b, A5 D2): nor is a long line set at the body's size, in a face of its own (a paragraph's italic opening words), that stands
+    // directly under a heading set larger: it is the text the heading heads. Taken as a heading it flushed the heading above it empty.
+    if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && lastHeading !== null && lastHeading.page === line.page && lastHeading.size >= line.size * 1.1 && lastHeading.y > line.y && lastHeading.y - line.y <= body.size * 3.2) next = null;
     // A numbered heading can wrap onto a lowercase line in the same face.
     if (!next && heading !== null && sectionNumberOf(heading) && line.font !== body.font && wrapsHeading(lastHeading, line, line.text)) {
       heading = joinLines(heading, line.text.trim(), vocab);

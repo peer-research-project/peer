@@ -6,11 +6,12 @@ import { buildOutline, type PdfPageText, type PdfTextItem } from "./pdf-outline"
 function item(str: string, at: Partial<PdfTextItem> = {}): PdfTextItem {
   return { str, height: 10, width: str.length * 4.6, fontName: "body", x: 100, y: 500, ...at };
 }
-type Kind = "body" | "pre" | "chap";
+type Kind = "body" | "pre" | "chap" | "ital";
 const STYLE: Record<Kind, Partial<PdfTextItem>> = {
   body: {},
   pre: { height: 12 }, //                       a preface heading: 12 pt in the body's face
   chap: { height: 11, fontName: "display" }, // a chapter's heading: its own face
+  ital: { fontName: "italic" }, //             a paragraph whose first words are italic
 };
 interface Row {
   text: string;
@@ -31,6 +32,7 @@ const P = (text: string): Row => ({ text });
 const PRE = (text: string): Row => ({ text, kind: "pre", gap: 28 });
 const CH = (text: string): Row => ({ text, kind: "chap", gap: 28 });
 const WRAP = (text: string): Row => ({ text, kind: "chap", gap: 13 });
+const ITAL = (text: string): Row => ({ text, kind: "ital", gap: 28 });
 const GAP = (text: string): Row => ({ text, gap: 28 });
 const PROSE = [
   "The cells were cycled between the limits that the supplier gave for them",
@@ -54,6 +56,7 @@ function book(): PdfPageText[] {
       CH("1.2 Practical Parameters"), ...prose(),
       CH("1.2.3 The Maximum Theoretical Energy"), GAP(PROSE[0]), ...prose(),
       CH("1.2.4 Variation of the Voltage as Cells are Discharged"), WRAP("and Recharged"), GAP(PROSE[1]), ...prose(),
+      CH("1.2.5 Heat from Self-Discharge Inside Cells"), WRAP("in Electrochemical Cells"), ITAL("Electrochemical self-discharge causes heat generation or Joule heating, due to the"), ...prose(),
     ]),
   ];
 }
@@ -64,6 +67,13 @@ describe("item 1 (A5 D2): a book's chapter numbering that starts again in a face
     expect(heads).toContain("1.2.3 The Maximum Theoretical Energy");
     expect(heads).toContain("1.2.4 Variation of the Voltage as Cells are Discharged and Recharged");
     expect(heads.some((h) => h === "and Recharged")).toBe(false);
+  });
+
+  it("does not take a paragraph's italic first line under a heading for a heading, which emptied the heading above it", () => {
+    const sections = buildOutline(book()).sections ?? [];
+    const heads = sections.map((s) => s.heading);
+    expect(heads).toContain("1.2.5 Heat from Self-Discharge Inside Cells in Electrochemical Cells");
+    expect(heads.some((h) => (h ?? "").startsWith("Electrochemical self-discharge"))).toBe(false);
   });
 });
 
