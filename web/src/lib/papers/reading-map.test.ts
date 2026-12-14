@@ -1011,3 +1011,43 @@ describe("buildReadingMap — a part headed 'Implications' (P12-75, M7)", () => 
     ]);
   });
 });
+
+// Ruling 22 (round 5; A4 N1): a scan's empty italic sub-heading marked `group`, with a heading right after it, is a row of
+// the map, and the heading after it is its child one level deeper. Synthetic headings only (ruling 9).
+describe("buildReadingMap — scan group rows (ruling 22)", () => {
+  const scan = () =>
+    doc([
+      { heading: "APPLICATIONS", canonical: "body", text: filler(40) },
+      { heading: "Validation of the diagrams", canonical: "body", text: "", level: 2, group: true },
+      { heading: "The vertical coordinate", canonical: "body", text: filler(50), level: 2 },
+      { heading: "Silver from nitrate", canonical: "body", text: filler(30), level: 2 },
+      { heading: "CONCLUSIONS", canonical: "conclusion", text: filler(20) },
+    ] as never);
+
+  it("keeps the empty group row before a heading, in the body too", () => {
+    expect(readableSections(scan()).map((r) => r.section.heading)).toEqual([
+      "APPLICATIONS", "Validation of the diagrams", "The vertical coordinate", "Silver from nitrate", "CONCLUSIONS",
+    ]);
+  });
+
+  it("makes the heading right after it the group's child, one level deeper; only that one heading (a later one stays at the group's level)", () => {
+    const map = buildReadingMap(scan());
+    expect(map.sections.map((r) => [r.heading, r.level, r.parentId === undefined ? null : map.sections.find((s) => s.id === r.parentId)?.heading])).toEqual([
+      ["APPLICATIONS", 1, null],
+      ["Validation of the diagrams", 2, "APPLICATIONS"],
+      ["The vertical coordinate", 3, "Validation of the diagrams"],
+      ["Silver from nitrate", 2, "APPLICATIONS"],
+      ["CONCLUSIONS", 1, null],
+    ]);
+  });
+
+  it("still drops an empty row that is not marked group, and a group row with nothing after it", () => {
+    const rows = readableSections(doc([
+      { heading: "APPLICATIONS", canonical: "body", text: filler(40) },
+      { heading: "Stray", canonical: "body", text: "", level: 2 },
+      { heading: "The vertical coordinate", canonical: "body", text: filler(50), level: 2 },
+      { heading: "Last", canonical: "body", text: "", level: 2, group: true },
+    ] as never)).map((r) => r.section.heading);
+    expect(rows).toEqual(["APPLICATIONS", "The vertical coordinate"]);
+  });
+});

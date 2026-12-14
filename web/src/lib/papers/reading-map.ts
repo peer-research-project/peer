@@ -125,7 +125,10 @@ export function readableSections(doc: ExtractedDocument): ReadableSection[] {
       const next = doc.sections[index + 1];
       // P12-75: an unnumbered part heading that holds only its sub-headings ("Methods") is a group row as a numbered one is.
       const heads = section.level === 1 && next?.level === 2;
-      if (!heads && (!next || !numbersHeading(section.heading, next.heading))) return;
+      // Ruling 22 (A4 N1): a scan's empty sub-heading kept as a group row by the outline, with a heading right after it,
+      // is a row of the map: the print sets it above the heading it introduces.
+      const group = section.group === true && next !== undefined;
+      if (!heads && !group && (!next || !numbersHeading(section.heading, next.heading))) return;
     }
     out.push({ id: section.id ?? `s${index}`, section, paragraphs, equations, ...(codeBlocks ? { codeBlocks } : {}) });
   });
@@ -305,12 +308,18 @@ export function readingMapOf(rendered: readonly ReadableSection[]): ReadingMap {
   const open: Array<{ id: string; level: 1 | 2 | 3 }> = [];
   // 2-B7-02: the level of the latest numbered heading, which a "(1)" heading under it sits one level below.
   let numberedLevel: 1 | 2 | 3 | null = null;
+  // Ruling 22: the level of the scan group row just before this one, if the row before is one.
+  let groupAbove: 1 | 2 | 3 | null = null;
   const sections = rendered.map(({ id, section, paragraphs }): ReadingMapSection => {
     const words = paragraphs.reduce((sum, paragraph) => sum + wordCount(paragraph), 0);
     totalWords += words;
     // P12-75: an unnumbered part heading and its sub-headings carry the depth the outline gave them.
-    const level = section.level ?? levelOf(section.heading, numberedLevel);
+    let level = section.level ?? levelOf(section.heading, numberedLevel);
     if (section.level === undefined && headingNumber(section.heading ?? "") !== null) numberedLevel = level;
+    // Ruling 22: the heading right after a scan group row, at the group's own level, is set one step deeper in the
+    // print (the group is the italic title, the next line its first sub-heading): it is the group's child.
+    if (groupAbove !== null && level === groupAbove && level < 3) level = (level + 1) as 2 | 3;
+    groupAbove = section.group === true && paragraphs.length === 0 ? level : null;
     while (open.length > 0 && open[open.length - 1].level >= level) open.pop();
     const parentId = open[open.length - 1]?.id;
     open.push({ id, level });
