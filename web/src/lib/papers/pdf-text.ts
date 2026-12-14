@@ -286,11 +286,11 @@ async function producedByOcrProgram(doc: { getMetadata(): Promise<{ info: unknow
  * U+FB01 and the like, over as its letters, so a paper whose other font maps its ligatures needs nothing here.)
  * Pages with no such code come back as the same array.
  */
-function withPageLigatures(pages: PdfPageText[]): PdfPageText[] {
+function withPageLigatures(pages: PdfPageText[], families?: ReadonlyMap<string, string>): PdfPageText[] {
   function* words() {
     for (const page of pages) for (const item of page.items) yield item.str;
   }
-  const learned = learnLigatures(words());
+  const learned = learnLigatures(words(), families);
   if (learned.size === 0) return pages;
   return pages.map((page) => ({
     ...page,
@@ -361,7 +361,7 @@ function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false)
   // word until the outline has joined the line. It is the one place every section's heading and text, every
   // caption and the title have passed through, and both callers (a link, an upload) arrive here. A paper whose
   // page-level pass restored every code comes back as the same object.
-  return withoutUnlearnedGlyphs(restoreLigatures(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc), repair);
+  return withoutUnlearnedGlyphs(restoreLigatures(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc, repair?.ligatureFamilies()), repair);
 }
 
 /**
@@ -484,7 +484,7 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
     // P12-83 (§1h.463): a font whose own map reads capitals as lowercase ("sE" for "SE") is read as capitals again
     // from the paper's own evidence (`case-repair.ts`), before the ligatures and before the outline reads anything.
     const read = await readPdf(download.bytes);
-    const pages = withPageLigatures(withPageCase(read.pages));
+    const pages = withPageLigatures(withPageCase(read.pages), read.repair.ligatureFamilies());
     const outline = buildOutline(pages);
     if (!outline.sections || outline.sections.length === 0) {
       // A scan carries pictures of words, not words: say that, rather than
@@ -516,7 +516,7 @@ export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextRes
   try {
     // P12-83 (§1h.463): the capitals a font's own map reads as lowercase, repaired first (`case-repair.ts`).
     const { pages: rawPages, infoTitle, repair, ocrLayer } = await readPdf(bytes);
-    const pages = withPageLigatures(withPageCase(rawPages));
+    const pages = withPageLigatures(withPageCase(rawPages), repair.ligatureFamilies());
     // Page 1's lines as printed, joined with spaces, before any of them is set
     // aside as the cover. Read in the columns the outline reads them in (P7-10:
     // the paper's own gutter, for a first page too sparse to show one), so a

@@ -613,6 +613,13 @@ export class FontRepair {
   private readonly privateUse = new Map<string, string>();
   /** The private-use characters handed out (see `sweepUnlearned`). */
   readonly privateChars = new Set<string>();
+  /**
+   * For the private-use characters handed out for a ligature code (ruling 16): which family each belongs to, "the
+   * control code 0x1B", whatever the font. A typesetter's fonts of one family (body, bold heading, italic) set the same
+   * ligature at the same code, but each font has its own character here, so a heading's character may have only one
+   * word to vote with; `learnLigatures` lets a character borrow the settled reading of a sibling (ruling 23).
+   */
+  private readonly families = new Map<string, string>();
   /** Glyphs replaced by the marker, for the document's `textQuality.unmappedGlyphs`. */
   marked = 0;
   /** Whether any font of the document was found unmapped (so the rewrite has anything to do). */
@@ -890,7 +897,7 @@ export class FontRepair {
   }
 
   /** A private-use character standing for one unmapped code of one font, handed out from U+F8FE downward. */
-  private privateCode(base: string, code: number, used: Set<string>): string {
+  private privateCode(base: string, code: number, used: Set<string>, family?: string): string {
     const key = `${base}\t${code}`;
     const known = this.privateUse.get(key);
     if (known) return known;
@@ -900,6 +907,7 @@ export class FontRepair {
     if (char === null) return this.mark();
     this.privateUse.set(key, char);
     this.privateChars.add(char);
+    if (family !== undefined) this.families.set(char, family);
     // Taken: the next code is handed out below it even when the size-based start would land here again.
     used.add(char);
     return char;
@@ -912,7 +920,12 @@ export class FontRepair {
    * Anything else is a glyph pdf.js could not name, and is the marker now. Never deleted.
    */
   controlGlyph(fontName: string, code: number, ligature: boolean, used: Set<string>): string {
-    return ligature ? this.privateCode(`control\t${fontName}`, code, used) : this.mark();
+    return ligature ? this.privateCode(`control\t${fontName}`, code, used, `control\t${code}`) : this.mark();
+  }
+
+  /** The private-use characters handed out for ligature codes, each with its family (the same code in any font). */
+  ligatureFamilies(): ReadonlyMap<string, string> {
+    return this.families;
   }
 }
 

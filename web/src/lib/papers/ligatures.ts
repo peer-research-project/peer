@@ -147,7 +147,7 @@ function soleCode(word: string): string | null {
  * - A code that stands alone (a bullet, a mark between spaces: no letter in its run) is not in any word and is never
  *   learned, so it cannot be "confirmed" by a paper that happens to print the word "fi".
  */
-export function learnLigatures(texts: Iterable<string>): Map<string, string> {
+export function learnLigatures(texts: Iterable<string>, families?: ReadonlyMap<string, string>): Map<string, string> {
   const learned = new Map<string, string>();
   const list = Array.from(texts).filter((text) => typeof text === "string" && text !== "");
   if (!list.some((text) => PRIVATE_USE.test(text))) return learned;
@@ -174,7 +174,40 @@ export function learnLigatures(texts: Iterable<string>): Map<string, string> {
       settle(code, words, (word) => plain.has(word)) ?? settle(code, words, (word) => plain.has(word) || isCommonWord(word));
     if (ligature !== null) learned.set(code, ligature);
   }
+  if (families && families.size > 0) borrowFromSiblings(learned, broken, families, (word) => plain.has(word) || isCommonWord(word));
   return learned;
+}
+
+/**
+ * Ruling 23 (N5): a code of a bold heading font may have a single word to vote with ("diffraction"), too few for the
+ * vote, while the same code in the body font is settled by dozens. The characters of one family are the same code in
+ * different fonts (`families`, from the font repair); a character the vote left open takes the reading its family's
+ * settled characters agree on, but only when EVERY word it stands in is a word the paper prints plainly or a common
+ * one with that reading. One sibling reading, all words valid, or nothing: a different encoding in another font
+ * cannot slip a wrong ligature in.
+ */
+function borrowFromSiblings(
+  learned: Map<string, string>,
+  broken: ReadonlyMap<string, Set<string>>,
+  families: ReadonlyMap<string, string>,
+  known: (word: string) => boolean,
+): void {
+  const settled = new Map<string, Set<string>>();
+  for (const [code, ligature] of learned) {
+    const family = families.get(code);
+    if (family === undefined) continue;
+    const set = settled.get(family) ?? new Set<string>();
+    set.add(ligature);
+    settled.set(family, set);
+  }
+  for (const [code, words] of broken) {
+    const family = families.get(code);
+    if (learned.has(code) || family === undefined) continue;
+    const readings = settled.get(family);
+    if (!readings || readings.size !== 1) continue;
+    const [ligature] = [...readings] as [string];
+    if (words.size > 0 && [...words].every((word) => known(word.split(code).join(ligature)))) learned.set(code, ligature);
+  }
 }
 
 /**
@@ -206,7 +239,7 @@ export interface LigatureText {
  * The equations are left out on purpose: a math font reuses the private-use area for symbols that are not
  * ligatures, and what an equation prints is not a word the paper prints elsewhere.
  */
-export function restoreLigatures<T extends LigatureText>(doc: T): T {
+export function restoreLigatures<T extends LigatureText>(doc: T, families?: ReadonlyMap<string, string>): T {
   const texts: string[] = [];
   const take = (text: unknown) => {
     if (typeof text === "string" && text !== "") texts.push(text);
@@ -220,7 +253,7 @@ export function restoreLigatures<T extends LigatureText>(doc: T): T {
     take(caption.label);
     take(caption.caption);
   }
-  const learned = learnLigatures(texts);
+  const learned = learnLigatures(texts, families);
   if (learned.size === 0) return doc;
 
   const fix = (text: string | undefined) => (typeof text === "string" ? applyLigatures(text, learned) : text);
