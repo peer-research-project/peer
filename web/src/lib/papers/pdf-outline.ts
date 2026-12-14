@@ -2731,7 +2731,8 @@ const RUN_IN_WRAPPED = /^(\p{Lu}[\p{L}/ '\u2019~\]-]{2,119}?)\.\s*(?:-{2,3}|[\u2
  * first words (`rest`).
  */
 function wrappedRunInOf(line: PdfLine, second: PdfLine | undefined): { title: string; rest: string } | null {
-  if (!second || second.page !== line.page || runInTitleOf(line.text)) return null;
+  // A second line that is a run-in title of its own ("Experimental" over "Electrolyte.--The ...") is the next paragraph's, not this title's end.
+  if (!second || second.page !== line.page || runInTitleOf(line.text) || runInTitleOf(second.text)) return null;
   const first = line.text.trim().replace(/\s+/g, " ");
   if (first.length < 10 || /[.;:!?]$/.test(first) || /\.\s*(?:-{2,3}|[\u2013\u2014])/.test(first)) return null;
   const drop = line.y - second.y;
@@ -4301,8 +4302,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     const previousProse = held.at(-1);
     if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && previousProse?.page === line.page && previousProse.font === body.font && previousProse.y > line.y && previousProse.y - line.y <= body.size * 1.35) next = null;
     // Round 6 (C-6b, A5 D2): nor is a long line set at the body's size, in a face of its own (a paragraph's italic opening words), that stands
-    // directly under a heading set larger: it is the text the heading heads. Taken as a heading it flushed the heading above it empty.
-    if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && lastHeading !== null && lastHeading.page === line.page && lastHeading.size >= line.size * 1.1 && lastHeading.y > line.y && lastHeading.y - line.y <= body.size * 3.2 && continuesInBodyFace(line, read[i + 1])) next = null;
+    // directly under a heading set larger, that ends on a word no title ends on and goes on in the face below it: it is the text the heading heads. Taken as a heading it flushed the heading above it empty.
+    if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && lastHeading !== null && lastHeading.page === line.page && lastHeading.size >= line.size * 1.1 && lastHeading.y > line.y && lastHeading.y - line.y <= body.size * 3.2 && FRAGMENT_END.test(next.trim()) && continuesInBodyFace(line, read[i + 1])) next = null;
     // A numbered heading can wrap onto a lowercase line in the same face.
     if (!next && heading !== null && sectionNumberOf(heading) && line.font !== body.font && wrapsHeading(lastHeading, line, line.text)) {
       heading = joinLines(heading, line.text.trim(), vocab);

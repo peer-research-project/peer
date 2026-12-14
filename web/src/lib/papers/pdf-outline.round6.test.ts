@@ -101,6 +101,16 @@ describe("item 3 (A5 D2): a sub-heading set at the body's size under a larger he
   });
 });
 
+describe("item 3b: a long bold sub-heading that ends on a content word, with prose right under it, keeps its row", () => {
+  it("keeps it, though the line under it is in another face", () => {
+    const pages = [
+      page(1, [...prose(), ...prose(), PRE("1 Methods"), ITAL("Growth of single crystals of quillwort cells and films"), P(PROSE[0]), ...prose()]),
+      page(2, [...prose(), ...prose()]),
+    ];
+    expect((buildOutline(pages).sections ?? []).map((s) => s.heading)).toContain("Growth of single crystals of quillwort cells and films");
+  });
+});
+
 describe("item 2 (A5 D2): a scan's run-in title that wraps onto a second line is taken whole", () => {
   // Page 2: a heading in its own face, a title that wraps, then prose; each page has fonts of its own (a scan).
   const build = (first: string, second: string, scan = true): PdfPageText[] =>
@@ -135,6 +145,12 @@ describe("item 2 (A5 D2): a scan's run-in title that wraps onto a second line is
     expect(headings(build("Dendrite initiation time and morphology of the", "deposited z/nc.--Two initiation times are shown."))).toContain(
       "Dendrite initiation time and morphology of the deposited z/nc",
     );
+  });
+
+  it("does not join a short heading to the run-in title of the paragraph under it", () => {
+    const got = headings(build("Experimental setup", "Electrolyte.--The electrolyte was a solution of salt."));
+    expect(got).toContain("Electrolyte");
+    expect(got).not.toContain("Experimental setup Electrolyte");
   });
 
   it("leaves a born-digital paper, a first line with a stop, and a second line without the dash run alone", () => {
