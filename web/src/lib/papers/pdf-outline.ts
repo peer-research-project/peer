@@ -2613,8 +2613,13 @@ function candidateOf(line: PdfLine, body: { size: number; font: string }): strin
   if (/[-‐‑−]$/.test(text) && !numbered) return null;
   if (MATHS.test(text)) return null;
   // Letters, mostly: a row of symbols or figures is not a heading.
-  const letters = (text.match(/[A-Za-z]/g) ?? []).length;
-  if (letters < text.length * 0.5) return null;
+  // Round 5 (C-5b, A4 N3, ruling 24): a sub-section heading ("3.2.2.", a number with a point in it) is judged by the words after its number, and the digits glued to
+  // a letter in a chemical formula ("O2", "Na2", "CoO\u2082") count as part of the word: "3.2.2. O2\u2013LiCoO\u2082" and
+  // "3.2.3. P3- and O3 phases" are headings whose number and formula digits are most of the row.
+  const deep = numbered !== null && numbered[1].includes(".");
+  const rest = deep ? numbered[2] : text;
+  const letters = (rest.match(/[A-Za-z]/g) ?? []).length + (deep ? (rest.match(/(?<=[A-Za-z\u2080-\u2089])[0-9\u2080-\u2089]/g) ?? []).length : 0);
+  if (letters < rest.length * 0.5) return null;
   // "2.1 Constant velocity model" is a heading; "10 and the flow is clearly
   // laminar" is a line of prose that happens to start with a number.
   if (numbered && numbered[2].length >= 3 && /^[A-Z(]/.test(numbered[2])) {
