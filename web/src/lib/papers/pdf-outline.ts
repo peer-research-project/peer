@@ -1418,7 +1418,58 @@ export function bodyStyle(lines: PdfLine[]): BodyStyle {
   const font = [...byFont].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
   const body = { size, font };
   const out = numberedOut(lines, body);
+  for (const key of quotedOut(lines, body)) out.add(key);
   return out.size > 0 ? { ...body, notHeadings: out } : body;
+}
+
+/** A quoted run has at least this many words, and its first `QUOTE_MATCH_WORDS` stand in the page's own prose. */
+const QUOTE_MIN_WORDS = 8;
+const QUOTE_MATCH_WORDS = 5;
+
+/**
+ * Round 5 (C-5b, A4 N4): the rows of a pull quote. A journal's first page can set a sentence of its text again in larger
+ * type, beside or between the columns ("This Editorial aims to provide the broad / nanoscience and nanotechnology ..."), and
+ * every row of it reads as a heading. A run of rows set larger than the body, in one face and size, tight under one another
+ * and not numbered, of eight words or more, whose first five words stand in the body's own prose on the same page is that
+ * quote: a heading is not a sentence the page prints a second time. Returns the rows' `lineKey`s.
+ */
+function quotedOut(lines: PdfLine[], body: { size: number; font: string }): Set<string> {
+  const out = new Set<string>();
+  const words = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const prose = new Map<number, string>();
+  const bigger = (line: PdfLine): boolean => line.size >= body.size * HEADING_SIZE_RATIO && !line.block && line.text.length <= HEADING_MAX;
+  for (const line of lines) {
+    if (line.font !== body.font || Math.abs(line.size - body.size) > BODY_SIZE_SLACK) continue;
+    prose.set(line.page, `${prose.get(line.page) ?? ""} ${words(line.text).join(" ")}`);
+  }
+  let i = 0;
+  while (i < lines.length) {
+    const first = lines[i];
+    if (!bigger(first) || sectionNumberOf(first.text.trim())) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (
+      j < lines.length &&
+      bigger(lines[j]) &&
+      lines[j].page === first.page &&
+      lines[j].font === first.font &&
+      Math.abs(lines[j].size - first.size) <= 0.1 &&
+      lines[j - 1].y - lines[j].y > 0 &&
+      lines[j - 1].y - lines[j].y <= first.size * 2
+    ) {
+      j++;
+    }
+    const run = lines.slice(i, j);
+    const runWords = words(run.map((line) => line.text).join(" "));
+    const page = ` ${prose.get(first.page) ?? ""} `;
+    if (runWords.length >= QUOTE_MIN_WORDS && page.includes(` ${runWords.slice(0, QUOTE_MATCH_WORDS).join(" ")} `)) {
+      for (const line of run) out.add(lineKey(line));
+    }
+    i = j;
+  }
+  return out;
 }
 
 /** A running head is on at least this many pages (P10-33, BACKLOG-84): two pages that open with the same
@@ -1554,7 +1605,49 @@ export function furnitureOf(lines: PdfLine[], pageCount: number, body?: { size: 
     repeated.stands.set(key, { words, heights });
   }
   if (body) pairedHeadsOf(lines, bandIn, body, repeated);
+  foliedHeadsOf(lines, bandIn, repeated);
   return repeated;
+}
+
+/** Round 5 (C-5b, A4 N4): a running head's own page number is this many digits long (a journal's continuous pagination). */
+const FOLIO_LEAD = /^(\d{3,4})\s+(?=\S)/;
+const FOLIO_TAIL = /\S\s+(\d{3,4})$/;
+/** ...and the offset of those numbers from the pages' own is the same on this many pages. */
+const FOLIO_PAGES = 3;
+
+/**
+ * Round 5 (C-5b, A4 N4): the running heads that carry their page number at one end ("3745 J.C.C. Fan and V.E. Henrich: ...",
+ * "Vol. 116, No. 11 ELECTROCRYSTALLIZATION OF ZINC 1513"). Their number counts up with the page (the number less the page
+ * is the same on each), which a section's own number or a year does not. A line in the top or bottom band that opens or
+ * ends with a number of three or four digits whose offset from its page is shared by `FOLIO_PAGES` pages is a head; its
+ * words are furniture on every page, whatever an OCR layer made of a letter or two of them ("J.e.c." for "J.C.C.").
+ */
+function foliedHeadsOf(lines: PdfLine[], bandIn: (line: PdfLine) => "top" | "bottom" | null, repeated: RunningHeads): void {
+  const byOffset = new Map<number, { pages: Set<number>; rows: { line: PdfLine; side: "top" | "bottom" }[] }>();
+  for (const line of lines) {
+    if (line.block || line.text.length > 120) continue;
+    const side = bandIn(line);
+    if (side === null) continue;
+    const text = line.text.trim();
+    const number = text.match(FOLIO_LEAD)?.[1] ?? text.match(FOLIO_TAIL)?.[1];
+    if (number === undefined || (text.match(/\p{L}/gu) ?? []).length < 6) continue;
+    const offset = Number(number) - line.page;
+    const known = byOffset.get(offset) ?? { pages: new Set<number>(), rows: [] };
+    known.pages.add(line.page);
+    known.rows.push({ line, side });
+    byOffset.set(offset, known);
+  }
+  for (const { pages, rows } of byOffset.values()) {
+    if (pages.size < FOLIO_PAGES) continue;
+    for (const { line, side } of rows) {
+      const words = footKey(line.text);
+      const key = `${side}:${words}`;
+      repeated.add(key);
+      const known = repeated.stands.get(key);
+      if (known) known.heights.push(line.y);
+      else repeated.stands.set(key, { words, heights: [line.y] });
+    }
+  }
 }
 
 /** A pair of heads shares a run of at least this many words and characters (letters only)... */
@@ -2505,6 +2598,32 @@ function isSetApart(line: PdfLine, body: { size: number; font: string }): boolea
 /** C P12-74 (R3): a lone panel letter, b to h (never "a", a word of its own): a figure's "b Discharge curve". */
 const PANEL_LETTER = /(?:^|\s)[b-h](?=\s|$)/;
 
+/** A word of a person's name: a capitalised word or an initial ("Clare", "P.", "O'Neil", "Jean-Luc"). */
+const NAME_PART = /^\p{Lu}[\p{L}'\u2019.-]*$/u;
+/** The mark that follows a corresponding author's name. */
+const AUTHOR_MARK = /[*\u2020\u2021\u00A7]+$/;
+
+/**
+ * Round 5 (C-5b, A4 N4): whether `text` is a line of author names: at least three people, separated by commas (or "and" /
+ * "&"), each two to four capitalised words or initials, and either one of them carries an author's mark (an asterisk or a
+ * dagger) or one of them has a middle initial ("Clare P. Grey"). A title-case list of two-word terms ("Cobalt Oxide, Nickel
+ * Oxide, Iron Oxide") has neither, and stays a heading.
+ */
+function isAuthorList(text: string): boolean {
+  const people = text.split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*/).map((part) => part.trim()).filter(Boolean);
+  if (people.length < 3) return false;
+  let marked = false;
+  let initial = false;
+  for (const person of people) {
+    if (AUTHOR_MARK.test(person)) marked = true;
+    const name = person.replace(AUTHOR_MARK, "").replace(/\d+$/, "").trim();
+    const words = name.split(/\s+/);
+    if (words.length < 2 || words.length > 4 || !words.every((word) => NAME_PART.test(word))) return false;
+    if (words.slice(1, -1).some((word) => /^\p{Lu}\.?$/u.test(word))) initial = true;
+  }
+  return marked || initial;
+}
+
 /** C P12-74 (R5): a key in quotes, then a colon: `'optimizer': 'adamw'`, `"lr": 0.01`. */
 const QUOTED_KEY = /['"][\w .-]+['"]\s*:/;
 
@@ -2605,6 +2724,8 @@ function candidateOf(line: PdfLine, body: { size: number; font: string }): strin
   // C P12-74 (R5, B P12-73 M1): a quoted key and a colon ("'optimizer': 'adamw'") is a line of source code or a settings
   // listing, set in a monospace face the body's other face rule takes for a heading's.
   if (QUOTED_KEY.test(text)) return null;
+  // Round 5 (C-5b, A4 N4, ruling 24): a list of people ("Kisuk Kang, Ying Shirley Meng, ... Gerbrand Ceder*") is an author line.
+  if (isAuthorList(text)) return null;
   const numbered = sectionNumberOf(text);
   // A sentence that happens to be short is still a sentence.
   if (/[.;,]$/.test(text) && !numbered) return null;
@@ -2681,6 +2802,60 @@ function namesAPart(head: string): boolean {
   return part === "argument" || part === "note";
 }
 
+/** The words that label a number: "Fig.", "Eq.", "Ref.", "Table", "Sect.", "No.", "Chap.", "Scheme". */
+const LABEL_WORD_END = /(?:^|[\s(\[])(?:Figs?|Eqs?|Refs?|Tables?|Sect?|Chap|Nos?|Schemes?)\.[)\]]*$/;
+
+/**
+ * Round 5 (C-5b, A4 N4): whether the line above `lines[index]`, in the body's face and size, in the same column and directly
+ * above it, ends on a label word with its full stop ("as shown in Fig."): the number the line opens with is the label's,
+ * not a section's. (`endsSentence` takes the stop for a sentence's end, which is why `followsOpenProse` did not.)
+ */
+function followsLabelWord(
+  lines: PdfLine[],
+  index: number,
+  pitch: number,
+  body: { size: number; font: string },
+  furniture: Set<string>,
+): boolean {
+  const line = lines[index];
+  const above = index > 0 ? lines[index - 1] : undefined;
+  if (!above || above.page !== line.page || above.block || isFurniture(above, furniture)) return false;
+  const gap = above.y - line.y;
+  if (gap <= 0 || gap > (pitch > 0 ? pitch : body.size * 1.2) * 1.5) return false;
+  if (Math.abs(above.x - line.x) > body.size * SAME_COLUMN_EMS) return false;
+  if (above.font !== body.font || Math.abs(above.size - body.size) > HEADING_WRAP_SIZE) return false;
+  return LABEL_WORD_END.test(above.text.trim());
+}
+
+/** A sentence's end in the middle of a line: a word of three small letters (or a digit) and a full stop, then a capital.
+ *  "et al. In" and "Fig. 3" are not one (two letters; a capital before the stop). */
+const MID_LINE_SENTENCE_END = /(?:\b[a-z]{3,}|\d)[.!?]\s+\p{Lu}/u;
+/** A first line this long (characters) is a line of a paragraph, not a short heading. */
+const PARAGRAPH_FIRST_LINE = 50;
+/** A numbered run-in title: the number, a capitalised title of a few words, a stop, then the paragraph's first words
+ *  ("2.2.3.5. Electronic resistance. Resistance to electron flow can ..."): a heading with its paragraph on the line. */
+const NUMBERED_RUN_IN = /^\d+(?:\.\d+)*\.?\s+\p{Lu}[^.]{2,60}\.\s+\p{Lu}/u;
+
+/**
+ * Round 5 (C-5b, A4 N4): whether the numbered line `lines[index]` (set in the body's face, not set apart) is the first line
+ * of a numbered paragraph and not a heading (a run-in title, `NUMBERED_RUN_IN`, is a heading): it is long (`PARAGRAPH_FIRST_LINE`), does not end a sentence, and the line
+ * right under it (same column, size and face, not a block) reaches as far to the right and holds a sentence's end in its
+ * middle. A heading's second line is short, and a heading is not followed by a line of the same measure.
+ */
+function opensParagraph(lines: PdfLine[], index: number, pitch: number, body: { size: number; font: string }): boolean {
+  const line = lines[index];
+  const below = lines[index + 1];
+  const text = line.text.trim();
+  if (!below || below.page !== line.page || below.block || text.length < PARAGRAPH_FIRST_LINE || endsSentence(text)) return false;
+  if (NUMBERED_RUN_IN.test(text)) return false;
+  const gap = line.y - below.y;
+  if (gap <= 0 || gap > (pitch > 0 ? pitch : body.size * 1.2) * 1.5) return false;
+  if (Math.abs(below.x - line.x) > body.size * SAME_COLUMN_EMS) return false;
+  if (below.font !== line.font || Math.abs(below.size - line.size) > HEADING_WRAP_SIZE) return false;
+  if (rightOf(below) < rightOf(line) - body.size * 2) return false;
+  return MID_LINE_SENTENCE_END.test(below.text);
+}
+
 /**
  * The numbered lines of a paper that are not its headings (P12-49, O3), as `lineKey`s. A numbered line is a
  * heading only when its number **continues the paper's numbering**: it comes after the last section number met
@@ -2736,6 +2911,13 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
       followsOpenProse(lines, at, pitch, body, furniture) &&
       candidateOf(lines[at - 1], body) === null
     ) {
+      out.add(lineKey(line));
+      continue;
+    }
+    // Round 5 (C-5b, A4 N4): ...nor a numbered line that stands after a label word ("... as shown in Fig." over "7. In
+    // contrast, ..."): the number is the figure's, cut off at the line's end; nor the first line of a numbered
+    // paragraph that runs on to a second full line holding a sentence's end.
+    if (!apart && line.font === body.font && (followsLabelWord(lines, at, pitch, body, furniture) || opensParagraph(lines, at, pitch, body))) {
       out.add(lineKey(line));
       continue;
     }
