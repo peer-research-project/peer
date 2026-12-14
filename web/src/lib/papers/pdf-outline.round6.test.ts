@@ -66,3 +66,46 @@ describe("item 1 (A5 D2): a book's chapter numbering that starts again in a face
     expect(heads.some((h) => h === "and Recharged")).toBe(false);
   });
 });
+
+describe("item 2 (A5 D2): a scan's run-in title that wraps onto a second line is taken whole", () => {
+  // Page 2: a heading in its own face, a title that wraps, then prose; each page has fonts of its own (a scan).
+  const build = (first: string, second: string, scan = true): PdfPageText[] =>
+    [1, 2, 3, 4].map((n) => {
+      const body = scan ? `page-${n}-font` : "shared-font";
+      const alt = scan ? `page-${n}-italic` : "shared-italic";
+      const prose = (top: number): PdfTextItem[] => PROSE.map((t, i) => item(t, { fontName: body, height: 11, y: top - i * 12 }));
+      const items = [...prose(780)];
+      if (n === 2) {
+        items.push(
+          item("Experimental", { fontName: alt, height: 11, y: 690 }),
+          item(first, { fontName: alt, height: 11, y: 666 }),
+          item(second, { fontName: body, height: 11, y: 654 }),
+          ...prose(642),
+        );
+      }
+      return { page: n, items };
+    });
+  const headings = (pages: PdfPageText[]) => (buildOutline(pages).sections ?? []).map((s) => s.heading);
+  const TITLE = "Cell initiation time and morphology of the";
+
+  it("makes the two lines one heading and keeps the rest of the second line as the paragraph's first words", () => {
+    const sections = buildOutline(build(TITLE, "deposited film.--Two initiation times are shown.")).sections ?? [];
+    const row = sections.find((s) => s.heading === "Cell initiation time and morphology of the deposited film");
+    expect(row).toBeTruthy();
+    expect(row?.text).toContain("Two initiation times are shown.");
+    expect(row?.text).not.toContain("--");
+    expect(sections.map((s) => s.heading)).not.toContain(TITLE);
+  });
+
+  it("takes a title with an OCR slash and more than sixty letters whole", () => {
+    expect(headings(build("Dendrite initiation time and morphology of the", "deposited z/nc.--Two initiation times are shown."))).toContain(
+      "Dendrite initiation time and morphology of the deposited z/nc",
+    );
+  });
+
+  it("leaves a born-digital paper, a first line with a stop, and a second line without the dash run alone", () => {
+    expect(headings(build(TITLE, "deposited film.--Two initiation times are shown.", false))).not.toContain("Cell initiation time and morphology of the deposited film");
+    expect(headings(build("The cell was sealed under argon and was tight.", "deposited film.--Two initiation times are shown."))).not.toContain("The cell was sealed under argon and was tight. deposited film");
+    expect(headings(build(TITLE, "deposited film and the first times are shown."))).not.toContain("Cell initiation time and morphology of the deposited film");
+  });
+});

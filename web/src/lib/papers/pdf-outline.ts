@@ -2720,6 +2720,29 @@ function runInTitleOf(text: string): { title: string; rest: string } | null {
   return { title, rest: m[2] };
 }
 
+/** Round 6 (C-6b, ruling 27): a run-in title that wraps: a capitalised title of up to 120 letters (an OCR slash inside a word allowed), a stop and the dash run. */
+const RUN_IN_WRAPPED = /^(\p{Lu}[\p{L}/ '\u2019~\]-]{2,119}?)\.\s*(?:-{2,3}|[\u2013\u2014]-?)\s*(.*)$/u;
+
+/**
+ * Round 6 (C-6b, A5 D2, ruling 27), scans only: a run-in title that is printed on two lines ("Dendrite initiation time and morphology of the" /
+ * "deposited zinc.--Two initiation times ..."): the dash run closes it on the second line, so the first line alone holds no marker. Taken whole
+ * when the two lines (the same page, the second one leading below the first at its size, within 1.6 leadings) read as one title (10 words or
+ * fewer, no digit, no finite verb, no caption) and the first line holds no stop of its own. The rest of the second line is the paragraph's
+ * first words (`rest`).
+ */
+function wrappedRunInOf(line: PdfLine, second: PdfLine | undefined): { title: string; rest: string } | null {
+  if (!second || second.page !== line.page || runInTitleOf(line.text)) return null;
+  const first = line.text.trim().replace(/\s+/g, " ");
+  if (first.length < 10 || /[.;:!?]$/.test(first) || /\.\s*(?:-{2,3}|[\u2013\u2014])/.test(first)) return null;
+  const drop = line.y - second.y;
+  if (!(drop > 0 && drop <= line.size * 1.6) || Math.abs(line.size - second.size) > HEADING_WRAP_SIZE * 2) return null;
+  const m = RUN_IN_WRAPPED.exec(`${first} ${second.text.trim().replace(/\s+/g, " ")}`);
+  if (!m) return null;
+  const title = m[1].trim();
+  if (title.length <= first.length || title.split(" ").length > 10 || /\d/.test(title) || FINITE_VERB.test(title) || CAPTION.test(title)) return null;
+  return { title, rest: m[2] };
+}
+
 const opensLowercase = (text: string): boolean => /^\p{Ll}/u.test(text.replace(GLYPH_LEAD, ""));
 
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
@@ -4259,7 +4282,8 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       continue;
     }
     // H-5 (round 4): a scan's paragraph that opens with a printed run-in title.
-    const runIn = scan ? runInTitleOf(line.text) : null;
+    const wrappedRunIn = scan && !skipped[i + 1] && !figureText.has(i + 1) ? wrappedRunInOf(line, read[i + 1]) : null;
+    const runIn = scan ? (runInTitleOf(line.text) ?? wrappedRunIn) : null;
     let next = runIn?.title ?? headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
     if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // H-1 (round 4): on a scan, a row that reads as a piece of a sentence is prose, not a heading.
@@ -4288,7 +4312,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       }
       lastHeading = runIn ? null : line;
       // H-5: what follows the title on its line is the paragraph's first words; nothing of the line is lost.
-      if (runIn && runIn.rest.length > 0 && next === runIn.title) held.push({ ...line, text: runIn.rest });
+      // Round 6 (C-6b): a title that wrapped ends on the second line, which holds those words and is not read again.
+      if (wrappedRunIn && runIn === wrappedRunIn) i++;
+      if (runIn && runIn.rest.length > 0 && next === runIn.title) held.push({ ...(wrappedRunIn && runIn === wrappedRunIn ? read[i] : line), text: runIn.rest });
       canonical = canonicalizeHeading(heading);
       // The argument ends at the references, the acknowledgements or an
       // appendix, or at the end matter a journal prints after it (associated
