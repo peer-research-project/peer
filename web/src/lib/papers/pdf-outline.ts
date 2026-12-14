@@ -2975,9 +2975,11 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
     const continues = numbersAfter(parts, last);
     // Round 6 (C-6b, A5 D2, ruling 27): a set-apart heading that goes back is also taken when it is set in a face of its own, not
     // the one that moved the numbering so far: a book's preface numbers its notes 1 to 6 in one face and its chapter starts again at
-    // "1.1" in another, so the chapter's "1.4.3" and "1.4.4" are headings, not entries gone back.
+    // "1.1" in another, so the chapter's "1.4.3" and "1.4.4" are headings, not entries gone back. Only a sub-section number (it has a point
+    // in it) that is before the last one (not a second copy of the same number), whose words open with a capital: a bare "1 \u03BCm ..." or a
+    // running head's "1 8 0 ..." is never a restart.
     const faceOf = `${line.font}|${Math.round(line.size)}`;
-    const newFace = apart && set && !continues && setFace !== null && faceOf !== setFace;
+    const newFace = apart && set && !continues && parts.length >= 2 && numbersAfter(last, parts) && /^\p{Lu}/u.test(numbered[2]) && setFace !== null && faceOf !== setFace;
     if (!continues && !(apart && !set) && !newFace) {
       out.add(lineKey(line));
       continue;

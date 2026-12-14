@@ -6,11 +6,12 @@ import { buildOutline, type PdfPageText, type PdfTextItem } from "./pdf-outline"
 function item(str: string, at: Partial<PdfTextItem> = {}): PdfTextItem {
   return { str, height: 10, width: str.length * 4.6, fontName: "body", x: 100, y: 500, ...at };
 }
-type Kind = "body" | "pre" | "chap" | "ital";
+type Kind = "body" | "pre" | "chap" | "ital" | "alt";
 const STYLE: Record<Kind, Partial<PdfTextItem>> = {
   body: {},
   pre: { height: 12 }, //                       a preface heading: 12 pt in the body's face
   chap: { height: 11, fontName: "display" }, // a chapter's heading: its own face
+  alt: { height: 11, fontName: "overlay" }, //  a third face (a second copy of a heading, a running head)
   ital: { fontName: "italic" }, //             a paragraph whose first words are italic
 };
 interface Row {
@@ -32,6 +33,7 @@ const P = (text: string): Row => ({ text });
 const PRE = (text: string): Row => ({ text, kind: "pre", gap: 28 });
 const CH = (text: string): Row => ({ text, kind: "chap", gap: 28 });
 const WRAP = (text: string): Row => ({ text, kind: "chap", gap: 13 });
+const ALT = (text: string): Row => ({ text, kind: "alt", gap: 28 });
 const ITAL = (text: string): Row => ({ text, kind: "ital", gap: 28 });
 const GAP = (text: string): Row => ({ text, gap: 28 });
 const PROSE = [
@@ -74,6 +76,18 @@ describe("item 1 (A5 D2): a book's chapter numbering that starts again in a face
     const heads = sections.map((s) => s.heading);
     expect(heads).toContain("1.2.5 Heat from Self-Discharge Inside Cells in Electrochemical Cells");
     expect(heads.some((h) => (h ?? "").startsWith("Electrochemical self-discharge"))).toBe(false);
+  });
+});
+
+describe("item 1b: a going-back number in another face is a restart only as a sub-section, once, with a capital", () => {
+  const heads = (extra: Row[]) => (buildOutline([page(1, [...prose(), ...prose(), PRE("1 How to Use This Book"), ...prose(), PRE("2 Symbols and Units"), ...prose(), PRE("3 Terms of Art"), ...prose()]), page(2, [...prose(), ...extra])]).sections ?? []).map((s) => s.heading);
+
+  it("leaves a bare top-level number, a number with a lowercase word, and a second copy of the same number out", () => {
+    const got = heads([CH("2 Another Face Entirely"), ...prose(), CH("1.1 Opening Remarks"), ...prose(), ALT("1.1 Opening Remarks"), ...prose(), ALT("1.0 lower case words follow"), ...prose()]);
+    expect(got).toContain("1.1 Opening Remarks");
+    expect(got).not.toContain("2 Another Face Entirely");
+    expect(got.filter((h) => h === "1.1 Opening Remarks")).toHaveLength(1);
+    expect(got).not.toContain("1.0 lower case words follow");
   });
 });
 
