@@ -110,3 +110,64 @@ describe("round 8 (ruling 35): a list holds only references", () => {
     expect(out.references?.entries.join(" ")).not.toMatch(/C H A P T E R/);
   });
 });
+
+describe("round 8 (ruling 35): a list is found under a heading the size and face rules cannot see", () => {
+  const small = (text: string): Row => ({ text, height: 8, gap: 28 });
+  const listOf = (heading: Row) => buildOutline([page(1, [...body(), heading, ...BRACKETED])]);
+
+  it("a heading set smaller than the body", () => {
+    const out = listOf(small("REFERENCES"));
+    expect(out.references?.heading).toBe("REFERENCES");
+    expect(out.references?.entries).toHaveLength(4);
+  });
+
+  it("a letter-spaced heading, whole or in pieces", () => {
+    expect(listOf(small("R E F E R E N C E S")).references?.entries).toHaveLength(4);
+    expect(listOf(small("RE FER EN CES")).references?.entries).toHaveLength(4);
+    expect(listOf(small("R e f e r e n c e s")).references?.entries).toHaveLength(4);
+  });
+
+  it("a heading that stands right under the acknowledgements heading is not joined to it", () => {
+    const out = buildOutline([page(1, [...body(), H("Acknowledgements"), { text: "R E F E R E N C E S", height: 12, gap: 14 }, ...BRACKETED])]);
+    expect(out.references?.heading).toBe("REFERENCES");
+    expect(out.references?.entries).toHaveLength(4);
+  });
+
+  it("the word alone, with no list under it, is not a heading: the paper's words after it are still read", () => {
+    const out = buildOutline([page(1, [H("1 Introduction"), ...prose(), small("REFERENCES"), P("ZZZ-sentinel words of the paper that go on under the label."), ...prose(), H("2 Results"), ...prose()])]);
+    expect(out.references).toBeUndefined();
+    expect((out.sections ?? []).map((section) => section.text).join(" ")).toContain("ZZZ-sentinel");
+  });
+
+  it("a lowercase sentence end is not a heading", () => {
+    const out = buildOutline([page(1, [...body(), small("references."), ...BRACKETED])]);
+    expect(out.references).toBeUndefined();
+  });
+  it("a list found by its heading's words alone must open with an entry", () => {
+    const out = buildOutline([page(1, [...body(), small("REFERENCES"), P("promising, with a fade of half a percent per cycle for the film and the cell"), ...BRACKETED])]);
+    expect(out.references).toBeUndefined();
+  });
+
+  it("a list found by its heading's words alone is refused when three sentences come before its first entry", () => {
+    const out = buildOutline([page(1, [...body(), small("REFERENCES"), P("Quillwort cells grew in the marsh through the summer"), P("Peat holds water in the fen through the winter"), P("Reeds stood along the bank through the spring"), ...BRACKETED])]);
+    expect(out.references).toBeUndefined();
+  });
+
+  it("a list found by its heading's words alone holds one size: a column of body text between the entries ends it", () => {
+    const column = (text: string): Row => ({ text, height: 14 });
+    const out = buildOutline([page(1, [...body(), small("REFERENCES"), ...BRACKETED.slice(0, 2), column("the capacity of the film that was made on the same day"), column("as the one that was tested and the one before it"), column("was measured at each rate and shown in the table"), ...BRACKETED.slice(2)])]);
+    expect(out.references).toBeUndefined();
+  });
+  it("an entry that opens with its number and a lettered part (\"1 (a) Quillwort\") opens the list", () => {
+    const out = buildOutline([
+      page(1, [...body(), small("REFERENCES"), P("1 (a) Quillwort, A.; Sedge, B. Growth of the cell wall. J. Invented Bot. 1990, 12, 345-360."), P("2 Rush, C. The reed and its cells. Reedbed Press: Marsh City, 1984."), P("3 Fen, D.; Bog, E. Wall thickness. Ann. Mire Sci. 2001, 7, 1-9."), P("4 Moss, F. Peat chemistry. Mire Rev. 1975, 3, 22-30.")]),
+    ]);
+    expect(out.references?.entries).toHaveLength(4);
+  });
+  it("text before the first counted marker is not made an entry of a list found by its heading's words alone", () => {
+    const out = buildOutline([
+      page(1, [...body(), small("REFERENCES"), P("Fen D, Bog E, Wall thickness under flooding. Ann Mire Sci 2001;7:1-9."), P("2 Moss F. Peat chemistry. Mire Rev 1975;3:22-30."), P("3 Rush C. The reed and its cells. Reedbed Press 1984."), P("4 Reed G. Marsh cells. J Invented Bot 1992;15:4-18.")]),
+    ]);
+    expect(out.references?.entries.map((entry) => entry.slice(0, 7))).toEqual(["2 Moss ", "3 Rush ", "4 Reed "]);
+  });
+});

@@ -3060,6 +3060,29 @@ function isReferencesHeading(heading: string): boolean {
   return REFERENCES_HEADING.test(bare) || REFERENCES_HEADING.test(numberless) || REFERENCES_HEADING.test(unspaced(bare));
 }
 
+/** A row that opens a reference entry: a marker and a capital ("[3] Smith", "12. Lee", "(4) Kim", "1.K.Mizushima", "1 - J.J. Smith", "1 (a) Song"). */
+const OPENS_ENTRY = /^\W*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}(?:\s*[.):\u2013-]\s*|\s+))(?:\p{Lu}|\([a-z]\))/u;
+
+/**
+ * Round 8 (C-8c, ruling 35): a references heading the size and face rules cannot see: it is set smaller than the body, in
+ * the body's face, letter-spaced ("R E F E R E N C E S") or centred over the list. It is the heading by its own words
+ * (`isReferencesHeading`) and by what stands under it: within the next ten rows (not furniture, not a figure's
+ * text) three or more open an entry or hold a year. Returns the heading's words, or null.
+ */
+function bareReferencesHeadingOf(read: readonly PdfLine[], i: number, skip: (j: number) => boolean): string | null {
+  const text = unspaced(read[i].text.trim().replace(/\s+/g, " "));
+  if (text.length > 30 || !isReferencesHeading(text)) return null;
+  let seen = 0;
+  let listLike = 0;
+  for (let j = i + 1; j < read.length && seen < 10; j++) {
+    if (skip(j)) continue;
+    seen += 1;
+    const row = read[j].text.trim();
+    if (OPENS_ENTRY.test(row) || PRINT_YEAR.test(row)) listLike += 1;
+  }
+  return listLike >= 3 ? text : null;
+}
+
 /** A line the print letter-spaced: every word is one to three letters ("R E F E R E N C E S", "RE FER EN CES"), joined. */
 function unspaced(text: string): string {
   const words = text.split(" ");
@@ -4594,7 +4617,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   let opensTail = false;
   let appendix = false;
   // Ruling 32 (round 7): the lines under the references heading, kept apart from the sections (`referenceEntriesOf`).
-  let refs: { heading: string; page: number; size: number; lines: PdfLine[] } | null = null;
+  let refs: { heading: string; page: number; size: number; lines: PdfLine[]; bare?: true } | null = null;
   let inRefs = false;
   // P12-75 (M2): the part an unnumbered, empty named heading opens ("Methods", then at once its first sub-heading): the
   // bucket it gives and the size its heading was set in. The unnumbered headings that follow it, set smaller, are its
@@ -4711,6 +4734,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     const wrappedRunIn = scan && !skipped[i + 1] && !figureText.has(i + 1) ? wrappedRunInOf(line, read[i + 1]) : null;
     const runIn = scan ? (runInTitleOf(line.text) ?? wrappedRunIn) : null;
     let next = runIn?.title ?? headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
+    // Round 8 (C-8c, ruling 35): the references heading by its words, where its size and face say nothing.
+    const bare = next === null && runIn === null ? bareReferencesHeadingOf(read, i, (j) => skipped[j] || figureText.has(j)) : null;
+    if (bare !== null) next = bare;
     if (next && !sectionNumberOf(next) && opensLowercase(next) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
     // H-1 (round 4): on a scan, a row that reads as a piece of a sentence is prose, not a heading.
     if (next && scan && !runIn && !sectionNumberOf(next) && readsAsFragment(line, next, read[i - 1], read[i + 1], pitch, body) && !(heading !== null && wrapsHeading(lastHeading, line, next))) next = null;
@@ -4732,7 +4758,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       continue;
     }
     if (next) {
-      if (heading !== null && !runIn && wrapsHeading(lastHeading, line, next)) {
+      if (heading !== null && !runIn && bare === null && wrapsHeading(lastHeading, line, next)) {
         heading = joinLines(heading, next, vocab);
       } else {
         flush();
@@ -4776,7 +4802,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
           if (!isReferencesHeading(heading)) {
             inRefs = false;
           } else {
-            if (refs === null) refs = { heading, page: line.page, size: headingSize, lines: [] };
+            if (refs === null) refs = { heading, page: line.page, size: bare !== null ? Math.max(headingSize, body.size) : headingSize, lines: [], ...(bare !== null ? { bare: true as const } : {}) };
             else if (refs.lines.length === 0) refs.heading = heading;
             inRefs = true;
           }
@@ -4830,7 +4856,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   }
 
   const kept = dropStrayHeadings(scan ? nestScanHeadings(sections) : sections);
-  const entries = refs !== null ? referenceEntriesOf(refs.lines, vocab) : [];
+  const entries = refs !== null ? referenceEntriesOf(refs.lines, vocab, refs.bare === true) : [];
   return {
     title,
     sections: kept,
@@ -4957,6 +4983,21 @@ function untilNotReference(rows: readonly PdfLine[]): PdfLine[] {
   return [...rows];
 }
 
+/**
+ * Round 8 (C-8c, ruling 35): the check a list found only by its heading's words must pass (nothing else vouches for it): it opens
+ * with an entry, and its rows are one size (a column of body text running between the entries is set in another).
+ */
+function looksLikeOneList(rows: readonly PdfLine[]): boolean {
+  if (rows.length === 0) return false;
+  const opening = rows.slice(0, 3).map((row) => row.text.trim());
+  if (!/^\W*[\p{Lu}\d]/u.test(opening[0])) return false;
+  if (!opening.some((row) => OPENS_ENTRY.test(row) || READS_AS_REFERENCE.test(row)) && !AUTHOR_START.test(opening[0])) return false;
+  // A scan's sizes wander by a point or so; a column of body text between the entries is two points off.
+  const sizes = rows.map((row) => row.size).sort((a, b) => a - b);
+  const median = sizes[Math.floor(sizes.length / 2)];
+  return rows.filter((row) => Math.abs(row.size - median) > 1.2).length <= rows.length * 0.1;
+}
+
 /** An entry that runs on into prose (the legend of a figure the page set under the list) ends before the prose. */
 function untilProse(entry: string): string {
   if (entry.length < 220) return entry;
@@ -4995,10 +5036,11 @@ function finishEntries(entries: readonly string[]): string[] {
  * - With neither mark, a line opens an entry when it reads as authors' names and the line above ends its entry.
  * The words of a wrapped entry are joined as a paragraph's are (a hyphen at a line's end by the document's words).
  */
-export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary): string[] {
+export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary, strict = false): string[] {
   const printed = lines.filter((line) => /\p{L}|\d/u.test(line.text));
   if (printed.length === 0) return [];
   const rows = withoutSmallPrintTail(untilNotReference(printed));
+  if (strict && !looksLikeOneList(rows)) return [];
   const words = vocab ?? vocabularyOf(rows);
 
   const lineStarts = new Set<number>();
@@ -5017,7 +5059,7 @@ export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary
     });
     // What stands before the first counted marker is an entry whose own number the text layer misread ("[l]"), when it is one.
     const prefix = all.slice(0, marks[0].at).trim();
-    if (prefix.replace(/[^\p{L}]/gu, "").length >= 20) numbered.unshift(prefix);
+    if ((!strict || OPENS_ENTRY.test(prefix)) && prefix.replace(/[^\p{L}]/gu, "").length >= 20) numbered.unshift(prefix);
     const mean = all.length / numbered.length;
     if (mean >= 30 && mean <= 900) return finishEntries(numbered);
   }
