@@ -1,7 +1,7 @@
 // Ruling 16: a control character in PDF text is a glyph pdf.js could not name, never nothing.
 //
 // A font with no Unicode map hands pdf.js the raw code, and codes below 32 come out as control characters: a LaTeX
-// font's ligatures (T1 sets ff fi fl ffi ffl at 0x1B-0x1F, OT1 at 0x0B-0x0F) and its math symbols (minus at 0x00, a
+// font's ligatures (T1 sets ff fi fl ffi ffl at 0x1B-0x1F, OT1 at 0x0B-0x0F; a word processor's font sets ti at 0x02) and its math symbols (minus at 0x00, a
 // centred dot at 0x01, a degree sign at 0x0E ...). `cleanText` removes control characters, so "diffraction" came out
 // "diraction" and "Na2/3-xCaxCoO2" came out "Na2/3xCaxCoO2": a word with a letter missing, which reads as another word.
 //
@@ -17,8 +17,13 @@ import type { FontRepair } from "./font-repair";
 
 /** Control characters that are glyphs: C0 except tab and line feed, DEL, and C1. A carriage return is read here too: only a ligature code ever sits inside a word. */
 const GLYPH = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
-/** The codes a typesetter's font sets ligatures at (OT1 0x0B-0x0F, T1 0x1B-0x1F). */
-const LIGATURE_CODE = /[\u000B-\u000F\u001B-\u001F]/;
+/**
+ * The codes a font may set a ligature at: OT1 0x0B-0x0F, T1 0x1B-0x1F, and (ruling 31) any other control code from 0x01
+ * up, because word-processor fonts set "ti" at 0x02 (Calibri) or 0x16 (Myriad Pro) with no Unicode map. Code 0x00 is
+ * not one: TeX math fonts set the minus there. A code that is not a ligature costs nothing: the vote settles it only
+ * when at least two words read as words with the same letters in its place, and it is the marker otherwise, as before.
+ */
+const LIGATURE_CODE = /[\u0001-\u0008\u000B-\u001F]/;
 const LETTER = /\p{L}/u;
 
 interface Item {

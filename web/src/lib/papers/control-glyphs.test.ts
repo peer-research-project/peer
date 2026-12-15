@@ -21,6 +21,8 @@ const FONT: TestGlyph[] = [
   { code: 0x1b, width: 500 },
   { code: 0x1c, width: 500 },
   { code: 0x1d, width: 500 },
+  { code: 0x1e, width: 500 },
+  { code: 0x02, width: 500 },
 ];
 
 const h = (text: string, top: number, size = 11) => ({ font: "H" as const, text, x: 72, top, size });
@@ -63,6 +65,31 @@ describe("control characters in PDF text (ruling 16)", () => {
     expect(text).toContain("office");
     expect(text).toContain("efficient");
     expect(text).not.toContain(UNREADABLE_GLYPH);
+  });
+
+  it("a ti ligature code below 0x0B (Calibri sets it at 0x02) is read as ti, but the minus code 0x00 never is (ruling 31)", async () => {
+    const text = await read(paper(["a posi\x02ve and a nega\x02ve ar\x02cle", "a prac\x02cal and an ac\x02ve step", "the cax\x00co and the nax\x00mn"]));
+    expect(text).toContain("a positive and a negative article");
+    expect(text).toContain(`cax${UNREADABLE_GLYPH}co`);
+  });
+
+  it("a ti ligature code is read as ti when the common words vote for it and the paper prints no ti word plainly (ruling 31)", async () => {
+    const text = await read(paper(["the posi\x02ve and nega\x02ve ar\x02cle", "a prac\x02cal and an ac\x02ve step"]));
+    expect(text).toContain("the positive and negative article");
+    expect(text).toContain("a practical and an active step");
+    expect(text).not.toContain(UNREADABLE_GLYPH);
+  });
+
+  it("a ti code with one word to vote with stays the marker (ruling 31)", async () => {
+    const text = await read(paper(["a single posi\x1Eve word and nothing else"]));
+    expect(text).toContain(`posi${UNREADABLE_GLYPH}ve`);
+  });
+
+  it("a code both fi and ti fit stays the marker, never a guess (ruling 31)", async () => {
+    const text = await read(paper(["the \x1Ene and the \x1Ele and the \x1Ere", "the fine file fire and the tine tile tire"]));
+    expect(text).not.toContain("the fine and");
+    expect(text).not.toContain("the tine and");
+    expect(text).toContain(`${UNREADABLE_GLYPH}ne`);
   });
 
   it("a lone control code between digits is the marker, not nothing", async () => {
