@@ -26,6 +26,11 @@ export type Shape =
 export interface FigurePage {
   /** Width and height in points; US Letter when omitted. */
   size?: [number, number];
+  /** The page's MediaBox in PDF user space, [x0, y0, x1, y1] (an origin that is not 0, 0 is a page the print shop offset);
+   *  `size` at the origin when omitted. `shapes` and `text` keep their size-based y; draw in raw user space with `drawingOps`. */
+  mediaBox?: [number, number, number, number];
+  /** The visible page (CropBox) in PDF user space, [x0, y0, x1, y1]; the MediaBox when omitted. */
+  cropBox?: [number, number, number, number];
   text?: TextRun[];
   shapes?: Shape[];
   /** Invented raw PDF drawing operators for clipping and graphics-state tests. */
@@ -99,7 +104,8 @@ export function figurePdf(pages: FigurePage[]): Buffer {
       : "";
     kids.push(
       add(
-        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${width} ${height}] ` +
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [${(page.mediaBox ?? [0, 0, width, height]).map(n).join(" ")}] ` +
+          (page.cropBox ? `/CropBox [${page.cropBox.map(n).join(" ")}] ` : "") +
           `/Resources << /Font << /F1 1 0 R >> ${xobjects}>> /Contents ${contents} 0 R >>`,
       ),
     );
