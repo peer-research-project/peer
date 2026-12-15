@@ -74,6 +74,12 @@ describe("joinProse: a full line of prose is not cut by what sits beside it (rul
     expect(joinProse(stop)).not.toContain("of it. long");
   });
 
+  it("still cuts two rows that both have a table's gap in them (a list of symbols and their meanings), however wide they are", () => {
+    const row = (text: string, y: number) => line(text, y, 72, { reach: 430, tail: { text: "phase response of the impedance spectrum", gap: 37 } });
+    const rows = [...body(), row("w [1/s] angular frequency of the measured values here", FLOOR - 14), row("rIM [%] relative deviation of the imaginary part", FLOOR - 26)];
+    expect(paragraphs(rows).length).toBeGreaterThan(1);
+  });
+
   it("still cuts the line under a row that is only two thirds of its column's measure (a short row is no full line)", () => {
     const rows = [...body(), line("the cells were counted again at hour eleven of the", FLOOR - 14, 72, { reach: 300 }), line("long study of the stream", FLOOR - 28, 72, { reach: 200, tail: { text: "Alumina", gap: 150 } })];
     expect(paragraphs(rows).length).toBeGreaterThan(1);

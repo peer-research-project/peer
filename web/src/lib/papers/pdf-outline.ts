@@ -4250,8 +4250,9 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       const proseRuns = (fullAbove || raisedFragment) && !previous.cap && !line.cap && !SENTENCE_END.test(current.trim()) && gap > 0 && !bigGap && /^[a-z]/.test(line.text.trim());
       apart.sizeJump = !proseRuns && plain && !smallLeadIn && sizesApart(previous.size, line.size) && sizesApart(sizeOfLine(previous), sizeOfLine(line));
       apart.tallRun = plain && shortAbove && sizesApart(previous.size, line.size);
-      apart.cellAbove = !(proseRuns && (previous.tail === undefined || previous.tail.gap < previous.size * PROSE_GAP_EMS)) && !wordCut && !hangsUnderCell(line) && cellGap(previous);
-      apart.cellHere = !proseRuns && !wordCut && cellGap(line);
+      // ...but two rows that both have a table's gap in them are two rows of one table (a list of symbols and their meanings), whatever their width
+      apart.cellAbove = !(proseRuns && !cellGap(line) && (previous.tail === undefined || previous.tail.gap < previous.size * PROSE_GAP_EMS)) && !wordCut && !hangsUnderCell(line) && cellGap(previous);
+      apart.cellHere = !(proseRuns && !cellGap(previous)) && !wordCut && cellGap(line);
       apart.capsAbove = ALL_CAPS_ROW.test(previous.text.trim());
       apart.capsHere = ALL_CAPS_ROW.test(line.text.trim());
       apart.shortGap = shortAbove && pitch > 0 && gap > pitch * SHORT_LINE_GAP_PITCHES && /^\p{Lu}/u.test(line.text.trim()) && !HYPHEN_END.test(current);
