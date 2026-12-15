@@ -3947,9 +3947,43 @@ function continuesAcrossPage(current: string, next: string): boolean {
 /** A gap this many line pitches high is a float's, not a paragraph's (a real paragraph gap is 1.5-2). */
 const FLOAT_GAP_PITCHES = 3;
 
+// Round 9 (C-9b, ruling 39): what keeps the paragraph join from gluing a table, an equation row, a heading or a column's fragment into prose.
+/** The size most of a line's characters are set in (a drop cap or one tall symbol does not set it). */
+const sizeOfLine = (line: PdfLine): number => line.titleSize ?? line.size;
+/** Two lines set in sizes this far apart (the larger over the smaller) are not one run of prose: a table's or a figure's text, a footnote, an equation row. */
+const SIZE_JUMP_RATIO = 1.25;
+/** Whether two sizes are this far apart (the larger over the smaller; a hair under the ratio, so 10 over 8 counts). */
+const sizesApart = (a: number, b: number): boolean => Math.max(a, b) > Math.min(a, b) * (SIZE_JUMP_RATIO - 1e-6);
+/** A gap of this many ems before a row's last run is a table's column gap or an equation's number at the margin; a justified word space is under one em. */
+const TABLE_GAP_EMS = 3;
+/** A gutter between two columns read as one row: more than this many ems before the last run. Under it is a word space. */
+const GUTTER_EMS = 1.2;
+/** A line that reaches less than this share of the full measure is a paragraph's last line or a short label. */
+const SHORT_LINE_SHARE = 0.7;
+/** A gap of more than this many line pitches under a short line starts something new when a capital opens the line. */
+const SHORT_LINE_GAP_PITCHES = 1.25;
+/** A last run that is one short lower-case word ("ads", "ad") is an index the page left standing, not a cell. */
+const STRAY_INDEX = /^\p{Ll}{1,4}$/u;
+/** Prose, as a lead-in is: six words or more, most of them opening in lower case. */
+const proseLike = (text: string): boolean => {
+  const words = text.trim().split(/\s+/);
+  return words.length >= 6 && words.filter((w) => /^\p{Ll}/u.test(w)).length >= words.length * 0.6;
+};
+/** A row of fewer characters than this is a fragment of notation (a charge, an index), not a line the rules about sizes, gaps and names apply to. */
+const JOIN_FRAGMENT_CHARS = 8;
+/** The exemption of a left edge that is not the page's (round 8) is for lines set in the body's size or larger: a line more than this share smaller is a table's or a figure's. */
+const JOIN_BODY_SIZE_SLACK = 0.15;
+/** A row that is all capitals, a part's or a section's name ("ASSOCIATED CONTENT"): two to eight words of capitals only (no digit, no bracket, no stop), eight letters or more.
+ *  One word ("(SEM)", "STEM-EDX.") or a run of symbols and digits ("TSC 9%, (E) TSC 12%") is a continuation, not a name. */
+const ALL_CAPS_ROW = /^(?=(?:\P{L}*\p{L}){8})\p{Lu}[\p{Lu}&'’-]*(?:\s+\p{Lu}[\p{Lu}&'’-]*){1,7}$/u;
+/** A line that holds a word the page broke in its middle, followed by a lower-case word ("cost tar- lyte"): two columns' rows read as one. A suspended hyphen ("pre- and post-") is no such break. */
+const MID_LINE_BROKEN_WORD = /\p{L}{2,}- (?!and\b|or\b|to\b|und\b|et\b|ou\b)\p{Ll}/u;
+
 export interface JoinOptions {
   /** The document's own words; found from `lines` when the caller has no more than these. */
   vocab?: Vocabulary;
+  /** The document's body size (odyStyle), when the caller knows it. */
+  bodySize?: number;
 }
 
 /** Lines of prose, joined the way the page breaks them: a hyphen at a line's
@@ -3988,6 +4022,24 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
     leftOf.set(page, xs[Math.floor(LEFT_EDGE_QUANTILE * (xs.length - 1))]);
   }
 
+  // Round 9 (C-9b, ruling 39): what the run's own prose looks like, read once. The size most lines are set in, and how far a full line reaches
+  // to the right of its start (the 90th percentile of `reach`, so a few long lines of a table do not set it). Lines built by hand without
+  // `reach` set no measure, and the rules that read it stay off.
+  const sizeCounts = new Map<number, number>();
+  const reaches: number[] = [];
+  for (const l of lines) {
+    if (l.block) continue;
+    const s = Math.round(l.size * 2) / 2;
+    sizeCounts.set(s, (sizeCounts.get(s) ?? 0) + 1);
+    if (l.reach !== undefined && l.reach > 0) reaches.push(l.reach);
+  }
+  // The document's body size when the caller knows it (a section made mostly of one table would read its own small print as the body), else the section's own mode.
+  let bodySize = options.bodySize ?? 0;
+  let bodyCount = 0;
+  if (bodySize === 0) for (const [s, n] of sizeCounts) if (n > bodyCount) [bodySize, bodyCount] = [s, n];
+  reaches.sort((a, b) => a - b);
+  const measure = reaches.length >= 8 ? reaches[Math.floor(reaches.length * 0.9)] : 0;
+
   for (const line of lines) {
     if (line.block) {
       if (current.trim()) paragraphs.push(current.trim());
@@ -4019,17 +4071,45 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       // set in the same size (a footnote's smaller print under a prose line is another block), and an indented first line stands an indent's width (two ems) right of the lines under it, not a column away
       Math.abs(previous.size - row.size) <= 0.5 &&
       (Math.abs(previous.x - row.x) <= 2 || (previous.x > row.x && previous.x - row.x <= row.size * 2.5 && linesInCurrent === 1)) &&
+      // Round 9: ...and not in print smaller than the run's own prose (a table's or a figure's text at an origin of its own is no body text; a pull quote set larger is still prose)
+      (bodySize === 0 || row.size >= bodySize * (1 - JOIN_BODY_SIZE_SLACK)) &&
       // ...and the sentence goes on: a hyphen cut the word, or the line above is a full prose line, no sentence ended on it, and this one opens in lower case
       // (a table row, a list item ("(1)", "(ii1)"), a symbol key or a figure label opens another way and keeps its own paragraph).
       (HYPHEN_END.test(current) || (previous.text.trim().length >= 30 && !/[.:;?!]["')\]”’]*$/.test(current.trim()) && /^\p{Ll}/u.test(row.text.trim())));
+    // Round 9 (C-9b, ruling 39): a line that is not one run of prose with the line above it, whatever the left edge says. A bare fragment (a charge or an
+    // index set on a row of its own: "+ +", "o 3") belongs to the sentence around it, whatever its size or gaps say, so no rule below applies to one.
+    let setApart = false;
+    if (previous !== null && samePage && !previous.block && previous.text.trim().length >= JOIN_FRAGMENT_CHARS && line.text.trim().length >= JOIN_FRAGMENT_CHARS) {
+      const plain = !previous.cap && !line.cap && !(previous as FlowLine).continues;
+      const shortAbove = measure > 0 && previous.reach !== undefined && previous.reach < measure * SHORT_LINE_SHARE;
+      // a lead-in set smaller than the prose under it (small capitals, "NICKEL OXIDE (NiO) is commonly used as the cathode material" / "for molten carbonate…"): prose that goes on in lower case
+      const smallLeadIn = linesInCurrent === 1 && sizeOfLine(previous) < sizeOfLine(line) && proseLike(previous.text) && !SENTENCE_END.test(previous.text.trim()) && /^\p{Ll}/u.test(line.text.trim());
+      // the far-off last run of a row is a table's cell, not a subscript left standing at the line's end ("ads"),
+      const cellGap = (row: PdfLine): boolean => row.tail !== undefined && row.tail.gap >= row.size * TABLE_GAP_EMS && !STRAY_INDEX.test(row.tail.text.trim());
+      setApart =
+        // another size, for the characters and for the tallest run alike (a table's cells under a prose line, a footnote); a drop cap's row is tall for another reason, and a fragment the fold set inside a sentence is small for its own
+        (plain && !smallLeadIn && sizesApart(previous.size, line.size) && sizesApart(sizeOfLine(previous), sizeOfLine(line))) ||
+        // a short row whose tallest run stands out (a formula's capital letters over its small subscripts) is an equation row, whatever size most of its characters are
+        (plain && shortAbove && sizesApart(previous.size, line.size)) ||
+        // a row with a table's gap in it, above (a cell, an equation and its number) or as this line: nothing carries on from it, and nothing carries on into it
+        cellGap(previous) ||
+        cellGap(line) ||
+        // a name set in capitals, above or below
+        ALL_CAPS_ROW.test(previous.text.trim()) ||
+        ALL_CAPS_ROW.test(line.text.trim()) ||
+        // a short line (a label, a paragraph's last line) with more than a line's gap under it, and a capital opening the next
+        (shortAbove && pitch > 0 && gap > pitch * SHORT_LINE_GAP_PITCHES && /^\p{Lu}/u.test(line.text.trim()) && !HYPHEN_END.test(current)) ||
+        // a cut word whose second half would come from the next column: the row has a gutter in it and a broken word of the other column
+        (HYPHEN_END.test(current) && line.tail !== undefined && line.tail.gap >= line.size * GUTTER_EMS && MID_LINE_BROKEN_WORD.test(line.text));
+    }
     const breaks =
       previous !== null &&
       !line.continues &&
-      ((bigGap && !floatGap) ||
+      (setApart ||
+        (bigGap && !floatGap) ||
         (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6 && !runsOnAtItsEdge(line)) ||
         previous?.block === true ||
-        (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));
-    if (breaks && current.trim()) {
+        (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));    if (breaks && current.trim()) {
       paragraphs.push(current.trim());
       current = "";
       linesInCurrent = 0;
@@ -4690,7 +4770,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       equations.push({ text: rows, ...(band ? { page: band.page, box: band.box } : {}) });
       return blockMarker(equations.length - 1);
     });
-    const text = joinProse(lifted, { vocab });
+    const text = joinProse(lifted, { vocab, bodySize: body.size });
     let level: 1 | 2 | undefined;
     // P12-75 (item 2, §1h.452): a heading whose own words are a part name starts a part, whatever its size; it is never
     // a sub-heading of the part before it ("Discussion" set smaller than an empty "Results" is not a results child).
@@ -4911,7 +4991,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // 2-B5-05: the cover's one unlabelled summary, ahead of the Introduction that ended the cover.
   const summary = firstNamed > 0 ? unlabelledAbstractOf(lines, firstNamed, body, furniture, isMarginPrint) : null;
   if (summary !== null) {
-    const text = joinProse(summary, { vocab });
+    const text = joinProse(summary, { vocab, bodySize: body.size });
     if (text.trim().length > 0) sections.unshift({ heading: "Abstract", canonical: "abstract", page: summary[0].page, text, unlabeled: true });
   }
 
