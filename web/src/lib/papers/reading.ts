@@ -203,6 +203,8 @@ export interface PaperReading {
    * The abstract is not in here — the page sets it above, from the record.
    */
   body: ReadingSection[];
+  /** Ruling 32 (round 7): the reference list, after the last section. Absent when the paper has none the extractor read. */
+  references?: ReadingReferences;
   /**
    * E1 (PDF garbled text): present when the reading was built from a PDF whose pages Peer can draw — the id the
    * `page-image` route is asked with (the upload's, for an attached or uploaded PDF) and the pages it has. The
@@ -219,6 +221,20 @@ export interface PaperReading {
   source: { label: ReadingSourceLabel; url: string } | null;
   /** C1 (M7, E3): how well a PDF's text could be read; copied from the extractor and absent for a clean paper. */
   textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
+}
+
+/**
+ * Ruling 32 (round 7): the paper's reference list, the last part of the reading. It stands apart from `body` and from
+ * `map`: no reader of those (the question routing, the keyword marks, the "not found" check, the word counts and the
+ * reading time, the model's input) can see it. The reading page sets it after the last section, with a Contents row.
+ */
+export interface ReadingReferences {
+  /** The heading as the paper printed it. */
+  heading: string;
+  /** PDFs only: the page the list opens on. */
+  page?: number;
+  /** One per entry, in the print's order, its number or bracket still in front. */
+  entries: string[];
 }
 
 /** One section of the paper, as the extractor read it. */
@@ -657,6 +673,15 @@ function pickSource(
 // importing each other; re-exported here for any reader of the old names.
 export { readableSections, sectionParagraphs } from "./reading-map";
 
+/** Ruling 32: the list as the reading carries it: the entries the document holds, nothing else of the document. */
+function referencesOfReading(references: NonNullable<ExtractedDocument["references"]>): ReadingReferences {
+  return {
+    heading: references.heading.trim() || "References",
+    ...(typeof references.page === "number" ? { page: references.page } : {}),
+    entries: references.entries.filter((entry) => typeof entry === "string" && entry.trim() !== ""),
+  };
+}
+
 /** The document, split into paragraphs for the page. */
 function readableBody(sections: ReturnType<typeof readableSections>): ReadingSection[] {
   return sections.map(({ id, section, paragraphs, equations, codeBlocks }) => ({
@@ -933,6 +958,7 @@ export function buildReading(
     method,
     caveats,
     body,
+    ...(doc?.references && body.length > 0 ? { references: referencesOfReading(doc.references) } : {}),
     ...(pdfIdentity && bareUploadId(pdfIdentity.paperId) && doc?.pageCount && doc.pageCount > 0
       ? { originalPages: { paperId: pdfIdentity.paperId, pageCount: Math.min(doc.pageCount, MAX_ORIGINAL_PAGES) } }
       : {}),

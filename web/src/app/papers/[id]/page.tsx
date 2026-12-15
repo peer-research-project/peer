@@ -1592,7 +1592,7 @@ function Reader({
         // P10-04 (review 3.1): the map (P1-04, §1f.12: from the reading the server built, absent without a body)
         // stands directly under the strip and floats with it, under both tabs; it is the paper's one contents
         // list (R5). A row clicked under "Summary" brings the body in first (`reveal`).
-        map={hasBody && reviewedMap ? <ReadingMapView key={`map:${paper.id}`} map={reviewedMap} route={route} absence={absence} gists={paragraphGists} reveal={reveal} source={reading.provenance.sourceLabel} /> : undefined}
+        map={hasBody && reviewedMap ? <ReadingMapView key={`map:${paper.id}`} map={reviewedMap} route={route} absence={absence} gists={paragraphGists} reveal={reveal} source={reading.provenance.sourceLabel} references={reading.references} /> : undefined}
         // The blocks both tabs share (Q6): the question field (P1-03, §1f.10 — only where Peer has
         // the paper's text; without it there is nothing to point a question at, and the Decision
         // block already says why; one field per paper) and the answers. ONE element each, built here

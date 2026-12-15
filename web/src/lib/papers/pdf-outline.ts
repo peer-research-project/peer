@@ -134,6 +134,9 @@ export interface OutlineEquation {
 export interface PdfOutline {
   title?: string | null;
   sections?: OutlineSection[];
+  /** Ruling 32 (round 7): the reference list, kept apart from `sections` (it is not the paper's argument and no reader of
+   *  the sections may see it): the heading as printed, the page it opens on, one string per entry. */
+  references?: { heading: string; page?: number; entries: string[] };
   figureCaptions?: OutlineCaption[];
   equations?: OutlineEquation[];
   pageCount?: number;
@@ -4212,6 +4215,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   let resumed = false;
   let opensTail = false;
   let appendix = false;
+  // Ruling 32 (round 7): the lines under the references heading, kept apart from the sections (`referenceEntriesOf`).
+  let refs: { heading: string; page: number; size: number; lines: PdfLine[] } | null = null;
+  let inRefs = false;
   // P12-75 (M2): the part an unnumbered, empty named heading opens ("Methods", then at once its first sub-heading): the
   // bucket it gives and the size its heading was set in. The unnumbered headings that follow it, set smaller, are its
   // sub-headings and take the bucket (as numbered ones take their parent's); a heading as large, a numbered one or one
@@ -4374,6 +4380,21 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
         let part = tailPartOf(heading, canonical, opensTail || ends);
         if (part === "appendix") appendix = true;
         else if (part === "argument" && appendix) part = null;
+        // Ruling 32: the list opens at the references heading and closes at any other part's heading, or at a numbered
+        // or larger plain heading (a book's next chapter). A heading no bucket names inside it is a sub-heading label
+        // ("Books", "Further reading") unless it reads as an entry (long, a comma, a year), which the page set as a heading.
+        if (part === "out") {
+          if (refs === null) refs = { heading, page: line.page, size: headingSize, lines: [] };
+          else if (refs.lines.length === 0) refs.heading = heading;
+          inRefs = true;
+        } else if (part !== null) {
+          inRefs = false;
+        } else if (inRefs && refs !== null) {
+          const own = heading.trim().replace(GLYPH_LEAD, "").replace(SECTION_LEAD, "");
+          const entryLike = own.split(/\s+/).length > PLAIN_HEADING_WORDS || own.includes(",") || PRINT_YEAR.test(own);
+          if (entryLike) refs.lines.push(line);
+          else if (sectionNumberOf(heading) !== null || headingSize > refs.size * 1.05) inRefs = false;
+        }
         if (part !== null) {
           reading = part === "note" || part === "argument";
           resumed = part === "argument";
@@ -4386,7 +4407,10 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
       continue;
     }
     lastHeading = null;
-    if (!reading) continue;
+    if (!reading) {
+      if (inRefs && refs !== null) refs.lines.push(line);
+      continue;
+    }
     if (title && line.page === 1 && titleSizeOf(line) > body.size * 1.25) continue;
     const orphan = orphans.get(line);
     if (orphan) {
@@ -4413,12 +4437,206 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   }
 
   const kept = dropStrayHeadings(scan ? nestScanHeadings(sections) : sections);
+  const entries = refs !== null ? referenceEntriesOf(refs.lines, vocab) : [];
   return {
     title,
     sections: kept,
+    ...(refs !== null && entries.length > 0 ? { references: { heading: refs.heading.trim().replace(GLYPH_LEAD, ""), page: refs.page, entries } } : {}),
     figureCaptions,
     ...(equations.length > 0 ? { equations } : {}),
     pageCount: pages.length,
     reason: kept.length === 0 ? "no-sections" : null,
   };
+}
+
+// ── The reference list (ruling 32, round 7) ─────────────────────────────────────────────────────────────
+//
+// The text under a "References" heading never went into a section: it stays out of the argument, so it stays out of
+// the model's input, the concepts, the routing and the word counts. The owner asked to read it all the same, as the
+// last part of the reading. So the outline keeps the lines it used to drop, apart from the sections, and writes them
+// as entries in `PdfOutline.references`; nothing that reads `sections` can see them.
+
+/** The most entries, and the most characters in one entry, a list keeps (a book's index is not a reference list). */
+export const REFERENCE_ENTRIES_MAX = 600;
+export const REFERENCE_ENTRY_CHARS = 900;
+
+/** A reference number as the print gives it: "[12]", "(12)", "12." or "12)", or the bare number ("12 Smith", "12Smith": a superscript). */
+const MARKER = /\[\s*(\d{1,3})\s*\]|\((\d{1,3})\)|(?<![\d.,/–-])(\d{1,3})(?:\s*[.)]\s*|\s+|(?=\p{Lu}))(?=["“(\[]?\p{Lu}|["“])/gu;
+/** What ends an entry the next marker may follow on the same line. */
+const ENTRY_END = /[.;)\]"”’']$/;
+/** A line that reads as the opening of an author-year entry: "Surname, A." / "Surname A." / "Surname, Given". */
+const AUTHOR_START = /^\p{Lu}[\p{L}'’-]+(?:\s+(?:de|van|von|der|den|la|le|del|di|da|ter|dos)\b)*,?\s+(?:\p{Lu}\.|\p{Lu}\p{Ll}+|\p{Lu}{1,3}\b)/u;
+
+/**
+ * Where a numbered list's entries begin in `text`: the markers that count up from 1 in order. A marker counts when it
+ * opens a line of the print (`lineStarts`), or when the entry before it is finished (it ends on a full stop, a bracket,
+ * a quote) and is a plausible length; a number that is a volume or a year inside an entry is not the next number in
+ * the count, and this refuses it twice over. A marker may skip one or two numbers only at a line's start.
+ */
+function numberedStartsOf(text: string, lineStarts: ReadonlySet<number>): { at: number; end: number }[] {
+  const found: { at: number; end: number }[] = [];
+  let last = 0;
+  let lastAt = -1;
+  for (const m of text.matchAll(MARKER)) {
+    const n = Number(m[1] ?? m[2] ?? m[3]);
+    const at = m.index ?? 0;
+    const atLine = lineStarts.has(at);
+    // The first marker is 1, or 2 or 3 when the print's own "[1]" was misread by the text layer ("[l]").
+    if (found.length === 0 ? n > 3 : atLine ? n < last + 1 || n > last + 3 : n !== last + 1) continue;
+    if (found.length > 0) {
+      if (at - lastAt < 20) continue;
+      if (!atLine && !ENTRY_END.test(text.slice(0, at).trimEnd())) continue;
+    } else if (at > 0 && !atLine && !ENTRY_END.test(text.slice(0, at).trimEnd())) {
+      continue;
+    }
+    found.push({ at, end: at + m[0].length });
+    last = n;
+    lastAt = at;
+  }
+  return found;
+}
+
+/** The left edges the columns of a page's list start from: the left-most x with a share of the lines, and a second one
+ *  a column's width to its right. An entry's hanging indent sits a few points right of an edge, never a column away. */
+function columnEdgesOf(xs: readonly number[]): number[] {
+  const sorted = [...xs].sort((a, b) => a - b);
+  const clusters: { x: number; n: number }[] = [];
+  for (const x of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (last && x - last.x <= 3) last.n += 1;
+    else clusters.push({ x, n: 1 });
+  }
+  const need = Math.max(2, Math.ceil(sorted.length * 0.12));
+  const edges: number[] = [];
+  for (const cluster of clusters) {
+    if (cluster.n < need) continue;
+    if (edges.length === 0 || cluster.x - (edges[edges.length - 1] ?? 0) > 100) edges.push(cluster.x);
+  }
+  return edges.length > 0 ? edges : [sorted[0] ?? 0];
+}
+
+/** The words a sentence of prose has and a reference entry (names, initials, a journal, a year) does not. */
+const PROSE_WORDS = /\b(?:the|are|is|was|were|which|that|these|those|this|and|of|to|in|with|for)\b/gi;
+
+/**
+ * Past the last entry a page may carry more text under the list: a figure's legend, a table's note. Two cues, both applied
+ * to the end of the list only: the rows after the last one set in the list's own size are not the list's (smaller print: a
+ * legend, a note), and an entry that goes on into a sentence of prose ends before it.
+ */
+function withoutSmallPrintTail(rows: readonly PdfLine[]): PdfLine[] {
+  if (rows.length < 6) return [...rows];
+  const sizes = new Map<number, number>();
+  for (const row of rows) sizes.set(Math.round(row.size * 2) / 2, (sizes.get(Math.round(row.size * 2) / 2) ?? 0) + 1);
+  const [modal] = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0] ?? [rows[0].size];
+  let end = rows.length;
+  while (end > 3 && Math.abs(rows[end - 1].size - modal) > 0.9) end -= 1;
+  return rows.slice(0, end);
+}
+
+/** An entry that runs on into prose (the legend of a figure the page set under the list) ends before the prose. */
+function untilProse(entry: string): string {
+  if (entry.length < 220) return entry;
+  const sentences = entry.split(/(?<=[.)\]])\s+(?=\p{Lu})/u);
+  let kept = "";
+  for (const sentence of sentences) {
+    const words = sentence.split(/\s+/).length;
+    const prose = (sentence.match(PROSE_WORDS) ?? []).length;
+    if (kept.length >= 25 && words >= 7 && prose >= 3 && !/\b(?:1[5-9]|20)\d\d\b/.test(sentence)) break;
+    kept = kept === "" ? sentence : `${kept} ${sentence}`;
+  }
+  return kept;
+}
+
+function finishEntries(entries: readonly string[]): string[] {
+  return entries
+    .map((entry) => untilProse(entry.replace(/\s+/g, " ").trim()))
+    .filter((entry) => entry.replace(/[^\p{L}]/gu, "").length >= 4)
+    .map((entry) => (entry.length > REFERENCE_ENTRY_CHARS ? `${entry.slice(0, REFERENCE_ENTRY_CHARS).replace(/\s+\S*$/, "")}…` : entry))
+    .slice(0, REFERENCE_ENTRIES_MAX);
+}
+
+/**
+ * The entries of a reference list, one string each, from the lines the outline kept under the heading.
+ *
+ * - A list the print numbers ("[1]", "1.", "(1)", a superscript) breaks at each marker that counts up from 1, wherever
+ *   on a line it stands (some prints run their entries on, one after the other, in the column). A volume or a year
+ *   inside an entry is not the next number. The marker stays in the entry, as printed.
+ * - Any other list breaks by the print's own layout: at the line set flush with its column when the entry's later
+ *   lines hang indented under it (or at the indented line when the first line is the indented one), and at a gap
+ *   wider than the list's line pitch.
+ * - With neither mark, a line opens an entry when it reads as authors' names and the line above ends its entry.
+ * The words of a wrapped entry are joined as a paragraph's are (a hyphen at a line's end by the document's words).
+ */
+export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary): string[] {
+  const printed = lines.filter((line) => /\p{L}|\d/u.test(line.text));
+  if (printed.length === 0) return [];
+  const rows = withoutSmallPrintTail(printed);
+  const words = vocab ?? vocabularyOf(rows);
+
+  const lineStarts = new Set<number>();
+  let all = "";
+  for (const row of rows) {
+    const text = row.text.trim();
+    all = all === "" ? text : joinLines(all, text, words);
+    lineStarts.add(Math.max(0, all.length - text.length));
+  }
+  const marks = numberedStartsOf(all, lineStarts);
+  if (marks.length >= 3) {
+    const numbered = marks.map((mark, i) => {
+      const label = all.slice(mark.at, mark.end).trim();
+      const rest = all.slice(mark.end, marks[i + 1]?.at ?? all.length).trim();
+      return `${label} ${rest}`;
+    });
+    // What stands before the first counted marker is an entry whose own number the text layer misread ("[l]"), when it is one.
+    const prefix = all.slice(0, marks[0].at).trim();
+    if (prefix.replace(/[^\p{L}]/gu, "").length >= 20) numbered.unshift(prefix);
+    const mean = all.length / numbered.length;
+    if (mean >= 30 && mean <= 900) return finishEntries(numbered);
+  }
+
+  // Layout: each page's column edges, then each line's indent from the edge of its own column.
+  const byPage = new Map<number, number[]>();
+  for (const row of rows) byPage.set(row.page, [...(byPage.get(row.page) ?? []), row.x]);
+  const edgesOf = new Map<number, number[]>();
+  for (const [page, xs] of byPage) edgesOf.set(page, columnEdgesOf(xs));
+  const indents = rows.map((row) => {
+    const edges = edgesOf.get(row.page) ?? [0];
+    let edge = edges[0] ?? 0;
+    for (const candidate of edges) if (candidate <= row.x + 4) edge = candidate;
+    return row.x - edge;
+  });
+  const indented = indents.filter((d) => d > 3.5 && d < 60).length;
+  const gaps = rows
+    .map((row, i) => (i > 0 && rows[i - 1].page === row.page && rows[i - 1].y > row.y ? rows[i - 1].y - row.y : 0))
+    .filter((gap) => gap > 0)
+    .sort((a, b) => a - b);
+  const pitch = gaps.length > 0 ? gaps[Math.floor(gaps.length * 0.25)] : 0;
+  const authorShare = (pick: (d: number) => boolean): number => {
+    const group = rows.filter((_, i) => pick(indents[i]));
+    return group.length === 0 ? 0 : group.filter((row) => AUTHOR_START.test(row.text.trim())).length / group.length;
+  };
+  const hasIndent = indented >= rows.length * 0.18 && indented <= rows.length * 0.85;
+  // Which group opens the entries: the flush lines (a hanging indent) or the indented ones (an indented first line).
+  const startsFlush = authorShare((d) => d <= 3.5) >= authorShare((d) => d > 3.5);
+  const entries: string[] = [];
+  let current = "";
+  rows.forEach((row, i) => {
+    const text = row.text.trim();
+    const previous = rows[i - 1];
+    let opens = i === 0;
+    if (!opens && previous) {
+      const samePage = previous.page === row.page;
+      const gap = samePage ? previous.y - row.y : 0;
+      if (hasIndent) opens = startsFlush ? indents[i] <= 3.5 : indents[i] > 3.5 && indents[i] < 60;
+      if (!opens && samePage && pitch > 0 && gap > pitch * 1.35) opens = true;
+      if (!opens && !hasIndent && AUTHOR_START.test(text) && /[.\d)\]]$/.test(previous.text.trim())) opens = true;
+    }
+    if (opens && current !== "") {
+      entries.push(current);
+      current = "";
+    }
+    current = current === "" ? text : joinLines(current, text, words);
+  });
+  if (current !== "") entries.push(current);
+  return finishEntries(entries);
 }

@@ -93,7 +93,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import "./reading-map.css";
-import type { PaperReading } from "@/lib/papers/reading";
+import type { PaperReading, ReadingReferences } from "@/lib/papers/reading";
 import {
   gistRoute,
   groupTotals,
@@ -106,7 +106,8 @@ import {
 import type { ParagraphGuide } from "@/lib/papers/paragraph-guide";
 import { partOf } from "@/lib/papers/reading-partition";
 import type { QuestionAbsence } from "@/lib/papers/route-display";
-import { MAP, PEERS_READING, ROUTE } from "./copy";
+import { MAP, PEERS_READING, REFERENCES, ROUTE } from "./copy";
+import { REFERENCES_ANCHOR } from "./reference-list";
 import { followSectionLink } from "./evidence-quote";
 import { MathText } from "./math";
 import {
@@ -384,8 +385,12 @@ export function ReadingMapView({
   source,
   reveal,
   absence,
+  references,
 }: {
   map: ReadingMap;
+  /** Ruling 32 (round 7): the paper's reference list, the Contents' last row. It carries no mark, no tier and no count of
+   *  words: it is not a section of the map, and the route never reaches it. Absent: no such row. */
+  references?: ReadingReferences;
   /** The reader's questions routed through the paper (`readingRoute`), with
    *  the report's Tier 2 marks merged over them once there is one. */
   route?: DrawRoute;
@@ -689,6 +694,29 @@ export function ReadingMapView({
               </li>
             );
           })}
+          {/* Ruling 32: the reference list, last. Not a row of `map`: no route, mark, role or words, and the summary line does not count it. */}
+          {references && references.entries.length > 0 && (
+            <li data-map-row="" data-map-references="" data-level={1}>
+              <div className={`flex items-baseline gap-2 ${TOUCH_CENTER}`}>
+                <span aria-hidden className="reader-map-toggle-spacer" />
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                  <a
+                    href={`#${REFERENCES_ANCHOR}`}
+                    onClick={(event) => followSectionLink(event, REFERENCES_ANCHOR, reveal)}
+                    className="min-w-0 flex-[1_1_14rem] font-reading text-body-sm leading-[1.45] text-text-muted transition-colors hover:text-heading [.reader-left_&]:font-sans"
+                  >
+                    <MathText text={references.heading} />
+                  </a>
+                  <MetaLine
+                    parts={[
+                      ...(typeof references.page === "number" ? [{ name: "page", text: MAP.page(references.page) }] : []),
+                      { name: "words", text: REFERENCES.entries(references.entries.length) },
+                    ]}
+                  />
+                </div>
+              </div>
+            </li>
+          )}
         </ol>
       </div>
     </section>

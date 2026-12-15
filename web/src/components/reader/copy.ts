@@ -107,6 +107,14 @@ export const LEAD_CLAIM_LABEL = "The claim";
 export const ABSTRACT_LABEL = "Abstract";
 
 /** The paper itself, when the extractor reached it. */
+/** Ruling 32 (round 7): the reference list, the last part of the reading. The heading itself is the paper's own, as printed. */
+export const REFERENCES = {
+  /** The Contents row's count, in the place a section's words stand: how many entries the list holds. */
+  entries: (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`,
+  /** The accessible name of the list. */
+  label: (heading: string, count: number) => `${heading}, ${count} ${count === 1 ? "entry" : "entries"}`,
+} as const;
+
 export const BODY = {
   heading: "The paper",
   open: "Read it here",

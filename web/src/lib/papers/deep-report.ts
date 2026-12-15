@@ -900,7 +900,8 @@ export async function generateDeepReport(
     // no question pass either; the server verifies the answers anyway.
     const runsQuestionPass = runsPass1 && questions.length > 0;
     // §1g.4: the memory's key — the document itself, nothing about the reader.
-    const docHash = runsPass1 ? sha256(JSON.stringify(doc)) : "";
+    // Ruling 32: the reference list is not part of the document the model reads, so not of its key.
+    const docHash = runsPass1 ? sha256(JSON.stringify({ ...doc, references: undefined })) : "";
     // Independent of each other, so side by side: Pass 1 never sees a
     // question, Pass 1q runs only when there is one.
     const [signal, questionRelevant] = await Promise.all([

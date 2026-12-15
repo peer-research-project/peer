@@ -361,7 +361,34 @@ function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false)
   // word until the outline has joined the line. It is the one place every section's heading and text, every
   // caption and the title have passed through, and both callers (a link, an upload) arrive here. A paper whose
   // page-level pass restored every code comes back as the same object.
-  return withoutUnlearnedGlyphs(restoreLigatures(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc, repair?.ligatureFamilies()), repair);
+  // Ruling 32: the reference list gets the same repairs as the body (ligatures, unreadable glyphs). Both passes read
+  // sections, so the list passes through them as one last section and is taken out again; it never stays in `sections`.
+  const listed = referencesAsSection(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc, extractor.references);
+  return referencesFromSection(withoutUnlearnedGlyphs(restoreLigatures(listed, repair?.ligatureFamilies()), repair));
+}
+
+const REFERENCES_SECTION_ID = "references-list";
+
+function referencesAsSection(doc: ExtractedDocument, references: PdfOutline["references"]): ExtractedDocument {
+  const entries = (references?.entries ?? []).map((entry) => cleanPaperText(entry)).filter((entry) => entry.length > 0);
+  if (!references || entries.length === 0) return doc;
+  const heading = cleanPaperText(references.heading) || "References";
+  return {
+    ...doc,
+    sections: [...doc.sections, { id: REFERENCES_SECTION_ID, heading, canonical: "references", text: entries.join("\n\n"), ...(typeof references.page === "number" ? { page: references.page } : {}) }],
+  };
+}
+
+function referencesFromSection(doc: ExtractedDocument): ExtractedDocument {
+  const at = doc.sections.findIndex((section) => section.id === REFERENCES_SECTION_ID);
+  if (at < 0) return doc;
+  const section = doc.sections[at];
+  const entries = section.text.split(/\n{2,}/).map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+  return {
+    ...doc,
+    sections: doc.sections.filter((_, index) => index !== at),
+    ...(entries.length > 0 ? { references: { heading: section.heading, ...(typeof section.page === "number" ? { page: section.page } : {}), entries } } : {}),
+  };
 }
 
 /**

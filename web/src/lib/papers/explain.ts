@@ -1318,7 +1318,8 @@ export function asksForDetail(message: unknown): boolean {
 /** The document's hash — the first part of every key. The document alone: the
  *  same paper read by two readers has the same hash. */
 export function explainDocHash(doc: ExtractedDocument): string {
-  return sha256(JSON.stringify(doc));
+  // Ruling 32: the reference list is not the model's input, so it is not part of the document's key either.
+  return sha256(JSON.stringify({ ...doc, references: undefined }));
 }
 
 /**

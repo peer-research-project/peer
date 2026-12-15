@@ -36,6 +36,7 @@ import "./paper-body-reading.css";
 import { repairAnchors, resolveAnchors, useLostPassages } from "@/store/notes";
 import { captionBlock, captionText, hasReadableAnchorBody, headingBlock, setBodyOnShow } from "@/lib/notes/anchor-blocks";
 import { ASK, BODY, ROUTE } from "./copy";
+import { ReferenceList } from "./reference-list";
 import { ParagraphPlainControl, PlainRewrite, plainOffered, type PlainView } from "./plain-button";
 import { NoteTag, highlightMarks, isHighlightSpot, passageSegments, rangeOf, tieOrder, type AnchorSpot } from "@/components/notes/note-tags";
 import type { NoteAnchorMap } from "@/lib/notes/blocks";
@@ -1418,6 +1419,8 @@ export function PaperBody({
           keywords={emphasis}
         />
       ))}
+      {/* Ruling 32: the paper's reference list, after its last section; no mark, no note, no route reaches it. */}
+      {reading.references && <ReferenceList references={reading.references} />}
     </Band>
     </div>
   );

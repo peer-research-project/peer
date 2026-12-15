@@ -113,9 +113,25 @@ export interface ExtractedCodeBlock {
   language?: string;
 }
 
+/**
+ * Ruling 32 (round 7): the paper's reference list, kept APART from `sections`. It is not the paper's argument: nothing
+ * that reads `sections` (the model's input, the concepts, the routing, the word counts) can see it, and only the
+ * reading page reads this field, as the last part of the paper. One string per entry, with the number or bracket the
+ * print gave it still in front.
+ */
+export interface ExtractedReferences {
+  /** The heading as printed ("References", "Bibliography", "7. References"). */
+  heading: string;
+  /** PDFs only: the page the list opens on. */
+  page?: number;
+  entries: string[];
+}
+
 export interface ExtractedDocument {
   title?: string | null;
   sections: ExtractedSection[];
+  /** Ruling 32: the reference list, when the paper printed one the extractor could read. Absent otherwise. */
+  references?: ExtractedReferences;
   figureCaptions: ExtractedFigureCaption[];
   equations?: ExtractedEquation[];
   codeBlocks?: ExtractedCodeBlock[];
@@ -453,16 +469,42 @@ function shouldKeepSection(canonical: string): boolean {
  * subsection under it takes nothing from it and reads as it did before.
  * Dropping or keeping such a subsection is not decided here.
  */
-function sectionDrafter(): (heading: string, text: string) => DraftSection | null {
+function sectionDrafter(refs?: ReferencesCatch): (heading: string, text: string) => DraftSection | null {
   const inherit = bucketInheritor();
   return (heading, text) => {
     const own = canonicalizeHeading(heading);
+    // Ruling 32 (round 7): the reference list is not a section (the model, the concepts, the routing and the word counts
+    // never see it), but the reading page sets it as the paper's last part: it is kept apart, in `ExtractedDocument.references`.
+    if (own === "references" && refs && !refs.value) {
+      const entries = referenceEntriesOfText(text);
+      if (entries.length > 0) refs.value = { heading, entries };
+    }
     if (!shouldKeepSection(own)) return null;
     const canonical = inherit(heading, own);
     // P10-04: an empty section is returned too — `dropStrayHeadings` keeps the ones that number the
     // heading after them, once the next heading is known, and drops the rest.
     return { heading, canonical, text: capSection(text) };
   };
+}
+
+/** Where an extractor's section drafter leaves the reference list it met (ruling 32). */
+interface ReferencesCatch {
+  value?: ExtractedReferences;
+}
+
+/** The most entries a list keeps, and the longest entry (as the PDF outline's). */
+const REFERENCE_ENTRIES_MAX = 600;
+const REFERENCE_ENTRY_CHARS = 900;
+
+/** One entry per paragraph of a reference list's text (a list item or a paragraph is a block in `stripTags`). */
+export function referenceEntriesOfText(text: string): string[] {
+  return text
+    .split(/\n{2,}/)
+    // An inline tag (an italic title) leaves a space before the mark that follows it: "Bot. , 12".
+    .map((entry) => entry.replace(/\s+/g, " ").replace(/ ([,;.)])/g, "$1").trim())
+    .filter((entry) => entry.replace(/[^\p{L}]/gu, "").length >= 4)
+    .map((entry) => (entry.length > REFERENCE_ENTRY_CHARS ? `${entry.slice(0, REFERENCE_ENTRY_CHARS).replace(/\s+\S*$/, "")}\u2026` : entry))
+    .slice(0, REFERENCE_ENTRIES_MAX);
 }
 
 function capSection(text: string): string {
@@ -755,6 +797,16 @@ export function liftLatexmlListings(html: string): { html: string; codeBlocks: E
   return { html: result + html.slice(cursor), codeBlocks };
 }
 
+/** LaTeXML's bibliography, from its opening tag to the end of the page: one entry per `ltx_bibitem` (its own "[1]" tag included). */
+function bibliographyOf(fromBibliography: string): ExtractedReferences | undefined {
+  const heading = fromBibliography.match(/<h[1-6]\b[^>]*class=["'][^"']*\bltx_title\b[^"']*["'][^>]*>([\s\S]*?)<\/h[1-6]>/i);
+  const entries = referenceEntriesOfText(
+    (fromBibliography.match(/<li\b[^>]*class=["'][^"']*\bltx_bibitem\b[^"']*["'][^>]*>[\s\S]*?<\/li>/gi) ?? []).map((item) => stripTags(item)).join("\n\n"),
+  );
+  if (entries.length === 0) return undefined;
+  return { heading: (heading ? oneLine(stripTags(heading[1])) : "") || "References", entries };
+}
+
 const LATEXML_HEADING_RE =
   /<h([1-6])\b[^>]*class=["'][^"']*\bltx_title_(?:section|subsection|subsubsection|appendix)\b[^"']*["'][^>]*>([\s\S]*?)<\/h\1>/gi;
 
@@ -786,7 +838,8 @@ function extractLatexml(page: string, pageUrl?: string): ExtractedDocument {
     if (!heading) continue;
     heads.push({ index, end: index + match[0].length, heading });
   }
-  const draft = sectionDrafter();
+  const refs: ReferencesCatch = {};
+  const draft = sectionDrafter(refs);
   for (let i = 0; i < heads.length; i++) {
     const stop = i + 1 < heads.length ? heads[i + 1].index : bodyEnd;
     const text = stripTags(withoutCaptions(html.slice(heads[i].end, stop), "latexml"));
@@ -794,9 +847,12 @@ function extractLatexml(page: string, pageUrl?: string): ExtractedDocument {
     if (section) sections.push(section);
   }
 
+  // Ruling 32: LaTeXML prints the list as `<li class="ltx_bibitem">`, one per entry, after the body.
+  const bibliography = bibIndex >= 0 ? bibliographyOf(html.slice(bibIndex)) : undefined;
   return {
     title: extractTitleFromHtml(html),
     sections: withSectionIds(trimToBudget(dropStrayHeadings(sections))),
+    ...(bibliography ?? refs.value ? { references: bibliography ?? refs.value } : {}),
     figureCaptions: collectCaptions(
       html,
       /<figcaption\b[^>]*class=["'][^"']*ltx_caption[^"']*["'][^>]*>([\s\S]*?)<\/figcaption>/gi,
@@ -864,7 +920,8 @@ function extractPmc(html: string, pageUrl?: string): ExtractedDocument {
   const all = pmcSections(html);
   const bodies = all.filter((section) => section.body);
 
-  const draft = sectionDrafter();
+  const refs: ReferencesCatch = {};
+  const draft = sectionDrafter(refs);
   for (const section of bodies) {
     // The nearest body descendants are the spans to leave out; deeper ones lie inside them.
     let inner = "";
@@ -887,6 +944,7 @@ function extractPmc(html: string, pageUrl?: string): ExtractedDocument {
   return {
     title: extractTitleFromHtml(html),
     sections: withSectionIds(trimToBudget(dropStrayHeadings(sections))),
+    ...(refs.value ? { references: refs.value } : {}),
     // <figcaption> or <div class="caption"> containing <p>Fig N. text</p>
     figureCaptions: collectCaptions(html, /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/gi, baseUrl),
     source: "pmc",
@@ -905,8 +963,9 @@ function extractBiorxiv(html: string, pageUrl?: string): ExtractedDocument {
   // The regex above is best-effort; fall back to a heading-based walker if
   // it produces nothing.
   const found = Array.from(html.matchAll(sectionRe));
+  const refs: ReferencesCatch = {};
   if (found.length > 0) {
-    const draft = sectionDrafter();
+    const draft = sectionDrafter(refs);
     for (const match of found) {
       const inner = match[1];
       const headingMatch = inner.match(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/i);
@@ -923,12 +982,13 @@ function extractBiorxiv(html: string, pageUrl?: string): ExtractedDocument {
       /<article\b[^>]*>([\s\S]*?)<\/article>|<main\b[^>]*>([\s\S]*?)<\/main>/i,
     );
     const body = articleMatch ? articleMatch[1] || articleMatch[2] : html;
-    sections.push(...walkHeadings(body));
+    sections.push(...walkHeadings(body, null, refs));
   }
 
   return {
     title: extractTitleFromHtml(html),
     sections: withSectionIds(trimToBudget(dropStrayHeadings(sections))),
+    ...(refs.value ? { references: refs.value } : {}),
     figureCaptions: collectCaptions(
       html,
       /<div\b[^>]*class=["'][^"']*\bfig-caption\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi,
@@ -943,7 +1003,7 @@ function extractBiorxiv(html: string, pageUrl?: string): ExtractedDocument {
 // text as that section's body. Last resort — used for OA publishers without
 // a dedicated parser.
 
-function walkHeadings(html: string, tableCaptions: "figcaption" | null = null): DraftSection[] {
+function walkHeadings(html: string, tableCaptions: "figcaption" | null = null, refs?: ReferencesCatch): DraftSection[] {
   const sections: DraftSection[] = [];
   // Find all heading positions
   const headingRe = /<h([23])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
@@ -970,7 +1030,7 @@ function walkHeadings(html: string, tableCaptions: "figcaption" | null = null): 
   }
   // The bioRxiv heading walker and the generic extractor both build here, so
   // both take their numbering from this one inheritor.
-  const draft = sectionDrafter();
+  const draft = sectionDrafter(refs);
   for (let i = 0; i < matches.length; i++) {
     const start = matches[i].end;
     const stop = i + 1 < matches.length ? matches[i + 1].index : html.length;
@@ -988,10 +1048,12 @@ function extractGeneric(html: string, pageUrl?: string): ExtractedDocument {
     /<article\b[^>]*>([\s\S]*?)<\/article>|<main\b[^>]*>([\s\S]*?)<\/main>/i,
   );
   const body = articleMatch ? articleMatch[1] || articleMatch[2] : html;
-  const sections = walkHeadings(body, "figcaption");
+  const refs: ReferencesCatch = {};
+  const sections = walkHeadings(body, "figcaption", refs);
   return {
     title: extractTitleFromHtml(html),
     sections: withSectionIds(trimToBudget(dropStrayHeadings(sections))),
+    ...(refs.value ? { references: refs.value } : {}),
     figureCaptions: collectCaptions(html, /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/gi, baseUrl),
     source: "generic-html",
   };
