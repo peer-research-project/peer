@@ -3047,7 +3047,24 @@ const NUMBER_REACH = 3;
 
 /** The words of the heading that opens a reference list. */
 const REFERENCES_HEADING =
-  /^(?:references?(?:\s+(?:and|&)\s+notes)?|reference\s+list|bibliography|notes\s+and\s+references|literature\s+cited|works\s+cited)\s*[:.]?\s*$/i;
+  /^(?:references?(?:\s+(?:and|&)\s+notes)?|references\s+cited|reference\s+list|list\s+of\s+references|bibliography|notes\s+and\s+references|literature\s+cited|works\s+cited)\s*[:.]?\s*$/i;
+
+/**
+ * Round 8 (C-8c, ruling 35): whether a heading is the references heading **by its own words** and nothing else: a contents
+ * page's "References 14" (a page number, a dot leader) or a line that merely holds the word ("Reference electrodes") is not.
+ * A heading the print letter-spaces ("R E F E R E N C E S", "R e f e r e n c e s", "RE FER EN CES") is read as the word.
+ */
+function isReferencesHeading(heading: string): boolean {
+  const bare = heading.trim().replace(GLYPH_LEAD, "").replace(/\s+/g, " ");
+  const numberless = bare.replace(SECTION_LEAD, "");
+  return REFERENCES_HEADING.test(bare) || REFERENCES_HEADING.test(numberless) || REFERENCES_HEADING.test(unspaced(bare));
+}
+
+/** A line the print letter-spaced: every word is one to three letters ("R E F E R E N C E S", "RE FER EN CES"), joined. */
+function unspaced(text: string): string {
+  const words = text.split(" ");
+  return words.length >= 3 && words.every((word) => /^\p{L}{1,3}$/u.test(word)) ? words.join("") : text;
+}
 
 /**
  * Whether a numbered line's words after its number are a **plain heading that names a part**: `tailPartOf`'s test
@@ -4755,9 +4772,14 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
         // or larger plain heading (a book's next chapter). A heading no bucket names inside it is a sub-heading label
         // ("Books", "Further reading") unless it reads as an entry (long, a comma, a year), which the page set as a heading.
         if (part === "out") {
-          if (refs === null) refs = { heading, page: line.page, size: headingSize, lines: [] };
-          else if (refs.lines.length === 0) refs.heading = heading;
-          inRefs = true;
+          // Round 8 (C-8c, ruling 35): a line that holds the word but is not the heading (a contents page's "References 14") opens no list.
+          if (!isReferencesHeading(heading)) {
+            inRefs = false;
+          } else {
+            if (refs === null) refs = { heading, page: line.page, size: headingSize, lines: [] };
+            else if (refs.lines.length === 0) refs.heading = heading;
+            inRefs = true;
+          }
         } else if (part !== null) {
           inRefs = false;
         } else if (inRefs && refs !== null) {
@@ -4904,6 +4926,37 @@ function withoutSmallPrintTail(rows: readonly PdfLine[]): PdfLine[] {
   return rows.slice(0, end);
 }
 
+/** What no reference entry opens with: the journal's history box, an author's address block, a chapter's label (a book's lists run on, chapter after chapter). */
+const NOT_A_REFERENCE_ROW =
+  /^\W*(?:received|accepted|revised|published|available\s+online|corresponding\s+author|e-?\s?mail|tel\.?|fax|address|(?:department|faculty|school|laboratory|institute|centre|center)\s+of)\b|^\W*c\s?h\s?a\s?p\s?t\s?e\s?r\s+(?:\d+|[ivx]+)\b/i;
+/** An e-mail address. */
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+
+/** The opening of an entry, or a line of one: a marker with a word after it ("[3] Smith", "12. Lee", "(4) Kim"), or a year or a page range. */
+const READS_AS_REFERENCE = /^\W*(?:\[\s*\d{1,3}\s*\]|\(\s*\d{1,3}\s*\)|\d{1,3}\s*[.):\u2013-]\s*)\s*\S|\b(?:1[5-9]|20)\d\d\b/;
+
+/**
+ * Round 8 (C-8c, ruling 35): where the list stops looking like one. The rows from the first that opens like something no entry
+ * opens with (the journal's history box, an address, an e-mail line, a chapter's label; a capital letter first, so a footer's
+ * "accepted manuscript version ..." wrapped onto a row of its own is left where it was), and the rows of a page that follows
+ * the last entry in another size and holds no marker and no year (a table, a cover letter), are not entries. Judged from the
+ * fourth row on.
+ */
+function untilNotReference(rows: readonly PdfLine[]): PdfLine[] {
+  const sizes = new Map<number, number>();
+  for (const row of rows) sizes.set(Math.round(row.size * 2) / 2, (sizes.get(Math.round(row.size * 2) / 2) ?? 0) + 1);
+  const [modal] = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0] ?? [0];
+  for (let i = 3; i < rows.length; i++) {
+    const text = rows[i].text.trim();
+    if (/^\W*\p{Lu}/u.test(text) && (NOT_A_REFERENCE_ROW.test(text) || (EMAIL.test(text) && !READS_AS_REFERENCE.test(text)))) return rows.slice(0, i);
+    if (rows[i].page !== rows[i - 1].page && /[.)\]"\u201D]$/.test(rows[i - 1].text.trim()) && Math.abs(rows[i].size - modal) >= 0.5) {
+      const opening = rows.slice(i, i + 6).filter((row) => row.page === rows[i].page);
+      if (!opening.some((row) => READS_AS_REFERENCE.test(row.text.trim()))) return rows.slice(0, i);
+    }
+  }
+  return [...rows];
+}
+
 /** An entry that runs on into prose (the legend of a figure the page set under the list) ends before the prose. */
 function untilProse(entry: string): string {
   if (entry.length < 220) return entry;
@@ -4918,9 +4971,13 @@ function untilProse(entry: string): string {
   return kept;
 }
 
+/** The print's end-of-article mark after the last entry (a filled square, read as U+FFFD or the square itself). */
+const END_MARK = /\s+[\uFFFD\u25A0\u25A1\u25AA\u25FC\u25FB]+$/u;
+
 function finishEntries(entries: readonly string[]): string[] {
   return entries
     .map((entry) => untilProse(entry.replace(/\s+/g, " ").trim()))
+    .map((entry, i, all) => (i === all.length - 1 ? entry.replace(END_MARK, "") : entry))
     .filter((entry) => entry.replace(/[^\p{L}]/gu, "").length >= 4)
     .map((entry) => (entry.length > REFERENCE_ENTRY_CHARS ? `${entry.slice(0, REFERENCE_ENTRY_CHARS).replace(/\s+\S*$/, "")}…` : entry))
     .slice(0, REFERENCE_ENTRIES_MAX);
@@ -4941,7 +4998,7 @@ function finishEntries(entries: readonly string[]): string[] {
 export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary): string[] {
   const printed = lines.filter((line) => /\p{L}|\d/u.test(line.text));
   if (printed.length === 0) return [];
-  const rows = withoutSmallPrintTail(printed);
+  const rows = withoutSmallPrintTail(untilNotReference(printed));
   const words = vocab ?? vocabularyOf(rows);
 
   const lineStarts = new Set<number>();
