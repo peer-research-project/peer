@@ -248,6 +248,95 @@ const APPENDIX_NUMBER = /^(?:[A-Z]|[IVX]+)(?:\.\d+)*\.?\s+\S/;
 const PLAIN_HEADING_WORDS = 8;
 /** Round 9 (C-9c): a heading set this many times larger than a reference list found by its words alone is a title, not an entry of the list. */
 const NEW_ARTICLE_SIZE = 1.4;
+/**
+ * Round 10 (C-10a, ruling 43): where an abstract ends. A section named Abstract holds the abstract and no more: the line
+ * that ends it is the Introduction's (or the Experimental's) heading, however the print set it — a short line in a face of
+ * its own, alone between a gap above (twice the line pitch or more) and prose in the abstract's face below, that reads
+ * as the part's name (an OCR slip of a letter or two tolerated: "Infroduction"). Only the words of these two parts end it
+ * (a structured abstract's own labels, "Methods" and "Results", are no end).
+ */
+const ABSTRACT_END_WORDS = ["introduction", "experimental"] as const;
+/** The gap above such a line, in line pitches. */
+const ABSTRACT_END_GAP = 2;
+/** The most letters a line that ends an abstract has. */
+const ABSTRACT_END_LETTERS = 16;
+
+/** The fewest edits (insert, delete, change one letter) that turn one word into another. */
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The part name a short line reads as, with its number ("1.", "I.") and an OCR slip of a letter or two forgiven; or null. */
+function partNameOfLine(text: string): (typeof ABSTRACT_END_WORDS)[number] | null {
+  const letters = text
+    .trim()
+    .replace(/^(?:\d{1,2}|[IVX]{1,4})\s*[.)]?\s*/, "")
+    .replace(/[^\p{L}]/gu, "")
+    .toLowerCase();
+  if (letters.length < 10 || letters.length > ABSTRACT_END_LETTERS) return null;
+  return ABSTRACT_END_WORDS.find((word) => editDistance(letters, word) <= (word.length > 10 ? 2 : 1)) ?? null;
+}
+
+/** The label a paper's keywords open with, on the line they start on (a manuscript's line number ahead of it is read past). */
+const KEYWORDS_LINE = /^(?:\d{1,3}\s+)?key\s*-?\s*words?\s*[:.\u2014\u2013-]/i;
+/** An abstract's lines keep one left edge; a line this many body sizes to the left of it is the paper's text, set across the page. */
+const ABSTRACT_MEASURE = 4;
+
+/**
+ * Round 10 (C-10a, ruling 43): the line `line` — which the reading has not taken for a heading — ends the abstract held so far, when
+ * it is (`heading`) the heading of the part that follows, however the print set it, or (`plain`) the first line of text that follows
+ * the abstract with no heading of its own: the line after the keywords' paragraph, or the first line that goes back out to the page's
+ * measure from the abstract's narrower one. `held` is the abstract's lines, `after` the line under `line`.
+ */
+function abstractEndOf(line: PdfLine, held: readonly PdfLine[], after: PdfLine | undefined, pitch: number, bodySize: number): "heading" | "plain" | null {
+  const before = held.at(-1);
+  if (line.block || !before || before.block || !(pitch > 0)) return null;
+  const above = before.page === line.page ? before.y - line.y : Infinity;
+  // The heading of the Introduction or the Experimental part: a short line of its words, alone between a gap above it (two line
+  // pitches, or the top of a page) and prose below it, in a face of its own or in capitals.
+  if (partNameOfLine(line.text) !== null && after && !after.block && after.page === line.page) {
+    const below = line.y - after.y;
+    const letters = line.text.replace(/[^\p{L}]/gu, "");
+    const placed = above === Infinity || (above >= pitch * ABSTRACT_END_GAP && below > 0 && below < above);
+    const ownFace = line.font !== before.font && line.font !== after.font;
+    if (placed && (ownFace || letters === letters.toUpperCase())) return "heading";
+  }
+  // The keywords end the abstract: the line after their paragraph (their label's line and the lines it wraps onto) opens the paper's text.
+  const keywords = held.findLastIndex((row) => !row.block && KEYWORDS_LINE.test(row.text.trim()));
+  if (keywords >= 0 && (above === Infinity || above > pitch * 1.35)) return "plain";
+  // The abstract is set in a narrower measure than the page's text: a line back out at the page's own edge, after a gap, is the text.
+  const run = held.filter((row) => !row.block && row.page === line.page).slice(-8);
+  if (run.length >= 4 && above !== Infinity && above >= pitch * 1.3) {
+    const edges = run.map((row) => row.x).sort((x, y) => x - y);
+    if (line.x < edges[Math.floor(edges.length / 2)] - bodySize * ABSTRACT_MEASURE) return "plain";
+  }
+  return null;
+}
+
+/**
+ * Round 10 (C-10a, ruling 43): an author line of a paper printed beneath the one before it — initials and a surname, "and",
+ * initials and a surname, and the star of the affiliation ("S.PrimdahIandM.Mogensen*"). Never a heading.
+ */
+const AUTHOR_LINE = /^(?:[A-Z]\.\s*)+[A-Z][A-Za-z'\u2019-]*?\s*and\s*(?:[A-Z]\.\s*)+[A-Z][A-Za-z'\u2019-]+\s*[*\u2020\u2021]+$/;
+/** An author list of three names or more, comma-separated, each an initial or two and a surname. */
+const AUTHOR_LIST = /^(?:[A-Z]\.\s*)+[A-Z][\p{L}'\u2019-]+(?:\s*,\s*(?:and\s+)?(?:[A-Z]\.\s*|[A-Z]\.-[A-Z]\.\s*)+[\p{L}'\u2019-]+){2,}/u;
+/** The title at `i` is another article's: the lines of its size under it, then a list of authors in the body's size. */
+function startsAnotherArticle(read: readonly PdfLine[], i: number): boolean {
+  const title = read[i];
+  let j = i + 1;
+  while (j < read.length && read[j].page === title.page && read[j].size >= title.size * 0.9) j++;
+  const authors = read[j];
+  return authors !== undefined && authors.page === title.page && authors.size < title.size * 0.6 && AUTHOR_LIST.test(authors.text.trim());
+}
+/** A title this many times larger than the body's, in the middle of a later page, is another article's. */
+const FOREIGN_TITLE_SIZE = 2;
+
 /** Round 9 (C-9c): a bare bracketed number at the margin ("[3]"), the label of a display set in a scan. */
 const BRACKET_LABEL = /^\[\s*\d{1,3}\s*[a-z]?\s*\]$/;
 /** Round 9 (C-9c): a display's box goes out to the column's edge by at most this share of the column's width. */
@@ -4899,6 +4988,35 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     // Round 8 (C-8a, ruling 36): a line in the middle of a paragraph set in a face of its own, and a short line among a figure's labels, are not headings.
     if (next && !runIn && !sectionNumberOf(next) && (inParagraphRun(read, i, skipped, body) || standsAmongLabels(read, i, skipped, body, pitch))) next = null;
     if (next && !runIn && sectionNumberOf(next) && numberedSentenceInParagraph(read, i, body)) next = null;
+    // Round 10 (C-10a, ruling 43): the paper ends where another article begins — a title set far larger than the body, on a later page,
+    // with a list of authors under it — and what follows is that article's, not a section of this one.
+    if (next && !runIn && line.page > 1 && line.size >= body.size * FOREIGN_TITLE_SIZE && startsAnotherArticle(read, i)) break;
+    // Round 10 (C-10a): an author line of the article printed on this page ("S.PrimdahIandM.Mogensen*") is no heading; it and the lines up
+    // to the Abstract heading that follows within three lines are that article's cover.
+    if (next && !runIn && AUTHOR_LINE.test(next.trim())) {
+      let found = -1;
+      for (let j = i + 1; j <= i + 3 && j < read.length && found < 0; j++) {
+        const head = headingOf(read[j], body) ?? smallCapsHeadingOf(read[j], read[j - 1], read[j + 1], body, pitch, !scan);
+        if (head !== null && canonicalizeHeading(head) === "abstract") found = j;
+      }
+      if (found > 0) i = found - 1;
+      lastHeading = null;
+      continue;
+    }
+    // Round 10 (C-10a, ruling 43): an abstract ends where it ends — at the heading of the part that follows it, however the print set it.
+    if (!next && !runIn && heading !== null && canonical === "abstract" && reading && !headingRunIn) {
+      const end = abstractEndOf(line, held, read[i + 1], pitch, body.size);
+      if (end === "heading") {
+        next = line.text.trim();
+      } else if (end === "plain") {
+        flush();
+        heading = null;
+        canonical = "body";
+        headingSize = 0;
+        lastHeading = null;
+        page = line.page;
+      }
+    }
     // A numbered heading can wrap onto a lowercase line in the same face.
     if (!next && heading !== null && sectionNumberOf(heading) && line.font !== body.font && wrapsHeading(lastHeading, line, line.text)) {
       heading = joinLines(heading, line.text.trim(), vocab);
