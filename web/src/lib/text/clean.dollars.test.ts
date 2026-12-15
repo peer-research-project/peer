@@ -41,3 +41,20 @@ describe("the joined paragraph keeps every dollar sign the page prints (ruling 4
     expect(cleanPaperText(text).split("$")).toHaveLength(3);
   });
 });
+
+// Round 10 (C-10c, ruling 45): a pair glued to a word on both outer sides is formula text, not TeX. Synthetic formulas.
+describe("a dollar pair glued to a word on both outer sides keeps both signs (ruling 45)", () => {
+  const glued = "The film of QzC2O4$yH2O/WkC2O4$yH2O formed first.";
+  it("keeps both signs in both cleaners and in splitMath", () => {
+    expect(cleanPaperText(glued)).toBe(glued);
+    expect(cleanDisplayText(glued)).toBe(glued);
+    expect(plainMath(glued)).toBe(glued);
+    expect(splitMath(glued).every((r) => r.kind === "text")).toBe(true);
+  });
+  it("still reads real TeX as math", () => {
+    expect(cleanDisplayText("where $x$ is, ($x$), $x$, and $\\alpha$ or $5 \\times 10$")).toBe("where x is, (x), x, and alpha or 5 × 10");
+    expect(splitMath("where $x$ is").some((r) => r.kind === "math")).toBe(true);
+    expect(splitMath("($x$)").some((r) => r.kind === "math")).toBe(true);
+    expect(splitMath("$x$,").some((r) => r.kind === "math")).toBe(true);
+  });
+});

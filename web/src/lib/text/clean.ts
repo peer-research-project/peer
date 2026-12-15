@@ -1,4 +1,4 @@
-import { isDollarTex } from "@/lib/text/math";
+import { isDollarTex, isGluedDollarPair } from "@/lib/text/math";
 
 const HTML_ENTITIES: Record<string, string> = {
   amp: "&",
@@ -156,7 +156,7 @@ function normalizeLatex(text: string): string {
     .replace(/\^\{([^}]*)\}/g, "($1)")
     .replace(/_([A-Za-z0-9+\-=()]+)/g, "$1")
     .replace(/\^([A-Za-z0-9+\-=()]+)/g, "($1)")
-    .replace(/\$([^$\n]+)\$/g, (whole, body: string) => (isDollarTex(body) ? body : whole))
+    .replace(/\$([^$\n]+)\$/g, (whole, body: string, offset: number, all: string) => (isDollarTex(body) && !isGluedDollarPair(all, offset, whole.length) ? body : whole))
     .replace(/\\(?:text|mathrm|mathbf|mathit|rm)\{([^}]*)\}/g, "$1")
     .replace(/\\alpha\b/g, "alpha")
     .replace(/\\beta\b/g, "beta")

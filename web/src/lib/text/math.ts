@@ -52,6 +52,16 @@ export function isDollarTex(body: string): boolean {
   return /^[A-Za-zα-ωΑ-Ω]$/.test(body) || /[\\^_{}]/.test(body) || (/[=+*/-]|[α-ωΑ-Ω]/.test(body) && !/\s/.test(body));
 }
 
+/**
+ * Round 10 (C-10c, ruling 45): a "$...$" pair whose outer sides are both glued to
+ * a word character (a letter or digit right before the opening sign and right
+ * after the closing one, as in "NiC2O4$xH2O/MnC2O4$xH2O") is never a TeX pair
+ * in extracted text; both signs stay as the text layer has them.
+ */
+export function isGluedDollarPair(text: string, start: number, length: number): boolean {
+  return /[A-Za-z0-9]/.test(text[start - 1] ?? "") && /[A-Za-z0-9]/.test(text[start + length] ?? "");
+}
+
 export type MathRun = { kind: "text"; value: string } | { kind: "math"; value: string };
 
 /** A paragraph as its prose and its formulas, in order. Text with no
@@ -65,7 +75,7 @@ export function splitMath(text: string): MathRun[] {
     const tex = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
     // Single dollar signs also denote money. Only interpret an unambiguous
     // mathematical expression, and never swallow prose between prices.
-    if (match[5] !== undefined && !isDollarTex(tex)) continue;
+    if (match[5] !== undefined && (!isDollarTex(tex) || isGluedDollarPair(text, match.index, match[0].length))) continue;
     const open = match.index;
     if (open > at) runs.push({ kind: "text", value: text.slice(at, open) });
     // A display marker inside a line — a block that was never lifted out —
