@@ -3329,6 +3329,8 @@ function mend(current: string, next: string, vocab: Vocabulary): string {
   if (/^(?:and|or|nor)$/i.test(right)) return `${left}- ${next}`;
   const leftWord = /\p{L}+$/u.exec(left)?.[0];
   if (!leftWord) return /\p{N}$/u.test(left) ? kept : joined;
+  // Round 8 (C-8b): a printer never leaves one letter before a hyphen ("τ-" / "acquisition"): that letter is a symbol or a label, and the hyphen is the paper's.
+  if (leftWord.length === 1 && /^\p{L}{2,}/u.test(next)) return kept;
   if (/\p{N}/u.test(right) || (right.match(/\p{Ll}\p{Lu}/gu) ?? []).length >= 2 || /^\p{Lu}/u.test(right)) return kept;
   const l = wordForm(leftWord);
   const whole = wordForm(right);

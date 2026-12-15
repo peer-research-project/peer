@@ -29,6 +29,9 @@ describe("joinProse: a hyphen before a chain of hyphenated parts is kept unless 
   it("keeps the hyphen of a suspended chain", () => {
     expect(two("The quillwort was sorted by ultrafiltration-", "nanofiltration-electrodialysis-reverse steps in turn.")).toBe("The quillwort was sorted by ultrafiltration-nanofiltration-electrodialysis-reverse steps in turn.");
   });
+  it("keeps the hyphen after a single letter (a symbol, not a word's first piece)", () => {
+    expect(two("The pulse (90°-τ-180°-τ-", "acquisition) was used.")).toBe("The pulse (90°-τ-180°-τ-acquisition) was used.");
+  });
   it("still joins a broken word whose whole form the document holds", () => {
     expect(two("The quillwort showed a dis-", "tribution-dependent growth rate.", ["A distribution of cells was found."])).toContain("a distribution-dependent growth");
   });
