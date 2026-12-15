@@ -3802,6 +3802,7 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
   const vocab = options.vocab ?? vocabularyOf(lines);
   const paragraphs: string[] = [];
   let current = "";
+  let linesInCurrent = 0;
   let previous: PdfLine | null = null;
   const gaps = lines
     .map((line, i) => (i > 0 && lines[i - 1].page === line.page ? lines[i - 1].y - line.y : 0))
@@ -3835,6 +3836,7 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       if (current.trim()) paragraphs.push(current.trim());
       paragraphs.push(line.text);
       current = "";
+      linesInCurrent = 0;
       previous = line;
       continue;
     }
@@ -3847,18 +3849,26 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
     // heading or a list item.
     const floatGap =
       bigGap && gap > pitch * FLOAT_GAP_PITCHES && current.trim() !== "" && !SENTENCE_END.test(current.trim()) && !HEADING_OR_LIST_OPENER.test(line.text.trim());
+    // Round 8 (C-8b, ruling 34): a line is no indent when it stands where the line above it stands (or, right under a paragraph's own indented first line,
+    // at the edge the rest of the paragraph keeps) and opens nothing: the page's left edge is then a minority's (a box or a column at another origin, a
+    // tenth of the page's lines or more), not this run's, and taking each of its lines for an indent cut the paragraph into single lines
+    // ("gener-" / "ally" two paragraphs, the word left split). Up to ten lines on a page the edge is its minimum (too few to tell an outlier from an edge), as before.
+    const runsOnAtItsEdge = (row: PdfLine): boolean =>
+      previous !== null && previous.page === row.page && (startsOf.get(row.page)?.length ?? 0) > 10 && !previous.block && !HEADING_OR_LIST_OPENER.test(row.text.trim()) && (Math.abs(previous.x - row.x) <= 2 || (previous.x > row.x && linesInCurrent === 1));
     const breaks =
       previous !== null &&
       !line.continues &&
       ((bigGap && !floatGap) ||
-        (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6) ||
+        (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6 && !runsOnAtItsEdge(line)) ||
         previous?.block === true ||
         (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));
     if (breaks && current.trim()) {
       paragraphs.push(current.trim());
       current = "";
+      linesInCurrent = 0;
     }
     current = current ? joinLines(current, line.text, vocab) : line.text;
+    linesInCurrent++;
     previous = line;
   }
   if (current.trim()) paragraphs.push(current.trim());

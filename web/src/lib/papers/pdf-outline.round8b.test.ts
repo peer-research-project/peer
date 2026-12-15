@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { joinProse, type PdfLine } from "./pdf-outline";
+
+// Round 8 (C-8b, ruling 34): a page whose left edge is a minority's (a box at another origin holds a tenth of its lines or more) made every line
+// of the main run an "indent", so the paragraph fell into single lines and a word broken at a line's end ("gener-" / "ally") stayed split.
+// Synthetic rows only (a study of quillwort cells; no sentence of any real paper).
+
+function line(text: string, y: number, x: number, at: Partial<PdfLine> = {}): PdfLine {
+  return { page: 1, text, x, y, size: 10, font: "body", ...at };
+}
+const RUN = [
+  "Quillwort cells of the first kind are generally found where the water is",
+  "still and they grow slowly, so a count that was taken after one night is",
+  "a poor guide to the count after one week. The cells of the second kind",
+  "grow far more quickly and are found in the open stream, where the coun-",
+  "ters were set. In the stream a cell was gener-",
+  "ally larger than the same cell in the pool, and the rate of its growth",
+  "did not change from one season to the next in any of the samples that",
+  "were taken during the whole of the study, which ran for two full years.",
+];
+const BOX = ["Counters were set out", "in a row along the bank", "and read each morning", "by the same observer", "with the same lens", "on the same day"];
+const rows = (): PdfLine[] => [
+  ...RUN.map((t, i) => line(t, 700 - i * 10, i === 0 ? 47 : 35)),
+  ...Array.from({ length: 4 }, (_, k) => BOX.map((t, i) => line(`${t} ${k}`, 560 - (k * 6 + i) * 10, 4))).flat(),
+];
+
+describe("joinProse: a minority's left edge does not cut a run of lines into one-line paragraphs (ruling 34)", () => {
+  it("keeps the run whole and joins the word broken at a line's end", () => {
+    const paragraphs = joinProse(rows()).split("\n\n");
+    expect(paragraphs[0]).toContain("a cell was generally larger than");
+    expect(paragraphs[0].split(" ").length).toBeGreaterThan(70);
+  });
+
+  it("still breaks at an indent when the page's edge is the run's own", () => {
+    const out = joinProse([
+      line("The first paragraph runs for two lines and", 700, 35),
+      line("ends here.", 690, 35),
+      line("The second paragraph opens with an indent and", 680, 47),
+      line("ends on this line.", 670, 35),
+    ]).split("\n\n");
+    expect(out).toEqual(["The first paragraph runs for two lines and ends here.", "The second paragraph opens with an indent and ends on this line."]);
+  });
+
+  it("keeps list items apart even when the edge is a minority's", () => {
+    const items = [line("1. first item", 700, 35), line("2. second item", 690, 35), line("3. third item", 680, 35)];
+    const out = joinProse([...items, ...BOX.map((t, i) => line(t, 660 - i * 10, 4)), ...BOX.map((t, i) => line(t, 590 - i * 10, 4)), ...BOX.map((t, i) => line(t, 520 - i * 10, 4))]).split("\n\n");
+    expect(out.slice(0, 3)).toEqual(["1. first item", "2. second item", "3. third item"]);
+  });
+});
