@@ -2073,7 +2073,7 @@ function isProseShape(line: PdfLine, ctx: BandContext, column: BandColumn): bool
  * band too, and the two share the gap between them, split at its widest gap. A band taller than `BAND_MAX` body sizes has no box.
  * `rows` are the equation's own rows (one for a numbered line, several for a stack, the label alone for an orphan label).
  */
-export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEquation: (line: PdfLine) => boolean): EquationBand | null {
+export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEquation: (line: PdfLine) => boolean, verdict?: { figure: boolean }): EquationBand | null {
   const page = rows[0].page;
   const all = ctx.byPage.get(page) ?? [];
   const column = columnOf(all, rows, ctx.body, ctx.wall);
@@ -2172,7 +2172,15 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
   // ("FIGURE 5 0": the caption, with a tick the OCR layer of a scanned plot read into its row) or a plot's axis (a row of four plain numbers or
   // more that only rise or only fall: "5 6 7 8 9 10 11 12 13") is a figure's labels, however tight its rows stand: no box, never a
   // picture of a plot; so is a band of three table rows or more (set tight). (A row of subscripts and exponents - "2 9 4 8", "2 2" - neither rises nor falls: it is the equation's own.)
-  if (!rows.some((row) => equationOf(row) !== null || ORPHAN_LABEL.test(row.text.trim())) && (kept.some((row) => CAPTION_OPENING.test(row.text.trim()) || isAxisRow(row)) || kept.filter(isTableRow).length >= TABLE_ROWS)) return null;
+  const unnumbered = !rows.some((row) => equationOf(row) !== null || ORPHAN_LABEL.test(row.text.trim()));
+  // Round 9 (C-9c, ruling 40): ... and so is a row of tick numbers with the axis's title in capitals beside it, on the row under it or over it,
+  // however the OCR layer spelt the ticks ("5 \u2022 \u00b9\u2070 \u00b9\u00b2" under "PHOSPHORUS CONTENT, WT. PERCENT"). `verdict.figure` tells the caller the rows are a figure's labels.
+  const figure = unnumbered && (kept.some((row) => CAPTION_OPENING.test(row.text.trim()) || isAxisRow(row)) || hasAxisAndTitle([...kept, ...(up.stop ? [up.stop] : []), ...(down.stop ? [down.stop] : [])]));
+  if (figure) {
+    if (verdict) verdict.figure = true;
+    return null;
+  }
+  if (unnumbered && kept.filter(isTableRow).length >= TABLE_ROWS) return null;
   // Prose lines closer to the rows than the room a display needs (the first and last prose line leave no gap): the box is the rows' own.
   if (y1 <= y0 || y1 < top || y0 > bottom) {
     y1 = Math.max(...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
@@ -2208,6 +2216,22 @@ function isAxisRow(line: PdfLine): boolean {
   const values = tokens.map(Number);
   return values.every((v, i) => i === 0 || v > values[i - 1]) || values.every((v, i) => i === 0 || v < values[i - 1]);
 }
+
+const SUPERSCRIPT_DIGITS = "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079";
+/** Round 9 (C-9c): a row of a plot's tick labels as an OCR layer reads them: three numbers or more, each above the one before it (or each below), a raised number ("\u00b9\u2070") read as its digits, and nothing else but a lone mark ("\u2022", "\u00b7", a quote) between them. */
+function isOcrTickRow(line: PdfLine): boolean {
+  if (line.block) return false;
+  const tokens = line.text.trim().replace(/[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]/g, (c) => String(SUPERSCRIPT_DIGITS.indexOf(c))).split(/\s+/);
+  const numbers = tokens.filter((token) => /^-?\d+(?:\.\d+)?$/.test(token)).map(Number);
+  if (numbers.length < 3 || !tokens.every((token) => /^-?\d+(?:\.\d+)?$/.test(token) || /^[\u2022\u00b7.,'"~-]$/.test(token))) return false;
+  return numbers.every((v, i) => i === 0 || v > numbers[i - 1]) || numbers.every((v, i) => i === 0 || v < numbers[i - 1]);
+}
+/** Round 9 (C-9c): an axis's title: capitals only, two words or more, eight letters or more ("PHOSPHORUS CONTENT, WT. PERCENT"). */
+function isAxisTitle(line: PdfLine): boolean {
+  const text = line.text.trim();
+  return !line.block && !/\p{Ll}/u.test(text) && (text.match(/\p{Lu}/gu)?.length ?? 0) >= 8 && text.split(/\s+/).filter((word) => /\p{Lu}{2,}/u.test(word)).length >= 2;
+}
+const hasAxisAndTitle = (rows: readonly PdfLine[]): boolean => rows.some(isOcrTickRow) && rows.some(isAxisTitle);
 
 /** A control character (U+0000-001F) with a neighbour that is not a letter or a digit: the glyph a font could not map. */
 const LOOSE_CONTROL = /(?:^|[^\p{L}\p{N}])[\u0000-\u001f]|[\u0000-\u001f](?:$|[^\p{L}\p{N}])/u;
@@ -3586,7 +3610,7 @@ const meets = (text: PdfLine, head: { reach: number }, below: PdfLine) =>
  * unfinished row that opens with no such numerator, with a lower-case line after it, is a half of the same
  * family and joins the sentence where it stands.
  */
-export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (text: string, rows?: readonly PdfLine[]) => string): FlowLine[] {
+export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (text: string, rows?: readonly PdfLine[]) => string | null): FlowLine[] {
   if (leading <= 0) return [...lines];
   const tight = (a: PdfLine, b: PdfLine) => a.page === b.page && a.y > b.y && a.y - b.y <= STACK_TIGHT * leading;
   const unfinished = (line: PdfLine | undefined): line is PdfLine => !!line && !line.block && !SENTENCE_END.test(line.text.trim());
@@ -3603,7 +3627,8 @@ export function foldStacks(lines: readonly PdfLine[], leading: number, lift: (te
         // P9-15: a display island is written on one line, left to right, where it holds a stack or a limit;
         // any other island keeps its rows, top to bottom.
         const text = writeIsland(rows, leading) ?? rows.map((row) => row.text).join("\n");
-        out.push({ ...rows[0], text: lift(text, rows), y: last.y, block: true });
+        const lifted = lift(text, rows);
+        if (lifted !== null) out.push({ ...rows[0], text: lifted, y: last.y, block: true });
       } else if (/^\p{Ll}/u.test(after)) {
         out.push({ ...rows[0], text: rows.map((row) => row.text).join(" "), x: before.x, y: last.y, continues: true });
       } else {
@@ -4647,7 +4672,12 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   const flush = () => {
     if (heading !== null) canonical = inherit(heading, canonical);
     const lifted = foldStacks(held, leading, (rows, source) => {
-      equations.push({ text: rows, ...(source && source.length > 0 ? boxOf(source) : {}) });
+      // Round 9 (C-9c, ruling 40): the rows of a figure's labels (its ticks, its caption's opening, its axis and the title beside it) are no
+      // equation, boxed or not: they are left out of the prose and of the equations.
+      const verdict = { figure: false };
+      const band = source && source.length > 0 ? displayBandOf(source, bandContext, isEquationRow, verdict) : null;
+      if (verdict.figure) return null;
+      equations.push({ text: rows, ...(band ? { page: band.page, box: band.box } : {}) });
       return blockMarker(equations.length - 1);
     });
     const text = joinProse(lifted, { vocab });

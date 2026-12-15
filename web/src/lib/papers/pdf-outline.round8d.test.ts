@@ -43,7 +43,7 @@ describe("item 1: a stack of a figure's tick labels gets no box", () => {
 
   it("gives no box to two rows of an axis's numbers (the OCR layer of a scanned plot)", () => {
     const eqs = firstEquations(pageWith((top) => [row("5 6 7 8 9 10 11 12 13", top), row("·15", top + 7)]));
-    expect(eqs.length).toBeGreaterThan(0);
+    // Round 9 (ruling 40): such rows are no equation at all, boxed or not (they were a text-only equation before).
     expect(eqs.every((eq) => eq.box === undefined)).toBe(true);
   });
 

@@ -57,3 +57,40 @@ describe("round 9 (ruling 40): the next article after a list found by its words 
     expect(out.sections?.some((s) => /Wall Thickness|Introduction/.test(s.heading ?? "") && s.page === 2)).toBe(true);
   });
 });
+
+describe("round 9 (ruling 40): a figure's labels are no equation", () => {
+  const ROW = (text: string, y: number, x = 235, size = 10): { y: number; items: PdfTextItem[] } => ({ y, items: [item(text, { y, x, width: text.length * 4.6, height: size })] });
+  const lines = (top: number, rows: { y: number; items: PdfTextItem[] }[]): PdfPageText => {
+    const above = PROSE.map((t, i) => ({ y: top - i * 12, items: [item(t, { y: top - i * 12 })] }));
+    const bottom = Math.min(...rows.map((r) => r.y));
+    const below = PROSE.map((t, i) => ({ y: bottom - 60 - i * 12, items: [item(t, { y: bottom - 60 - i * 12 })] }));
+    return { page: 1, items: [...above, ...rows, ...below].flatMap((r) => r.items) };
+  };
+  const eqsOf = (page: PdfPageText) => {
+    const all = buildOutline([page, { ...page, page: 2 }]).equations ?? [];
+    return all.slice(0, all.length / 2);
+  };
+  const textOf = (page: PdfPageText) => (buildOutline([page, { ...page, page: 2 }]).sections ?? []).map((s) => s.text).join("\n");
+
+  it("a row of tick numbers (a raised number read as digits, a bullet between) with the axis title in capitals under it: no box, no equation", () => {
+    const page = lines(700, [ROW("o 7", 600, 265), ROW("5 \u2022 \u00b9\u2070 \u00b9\u00b2", 592.5), ROW("PHOSPHORUS CONTENT, WT. PERCENT", 578, 240, 5.2)]);
+    expect(eqsOf(page)).toHaveLength(0);
+    expect(textOf(page)).not.toContain("5 \u2022");
+  });
+
+  it("a tick row alone (no axis title) is not taken for an axis: a stack of whole numbers that rise keeps its box when a symbol is in it", () => {
+    const page = lines(700, [ROW("pO", 606, 100), ROW("2 9 4 8", 600, 100), ROW("2 2", 594, 100)]);
+    expect(eqsOf(page).some((e) => e.box !== undefined)).toBe(true);
+  });
+
+  it("an axis title in capitals beside a row that is no tick row leaves a real fraction its box", () => {
+    const page = lines(700, [ROW("kT", 606, 200), ROW("RT", 600, 200), ROW("TEMPERATURE RISE, KELVIN", 560, 300)]);
+    expect(eqsOf(page).some((e) => e.box !== undefined)).toBe(true);
+  });
+  it("two rows of a plot's ticks with the opening of its caption beside them, and rows of an axis that only rise: no equation at all", () => {
+    const caption = lines(700, [ROW("o", 608, 235), ROW("0 10", 600, 235), ROW("FIGURE 5 0", 595, 76)]);
+    expect(eqsOf(caption)).toHaveLength(0);
+    const axis = lines(700, [ROW("5 6 7 8 9 10 11 12 13", 600, 273), ROW("\u00b715", 593, 254)]);
+    expect(eqsOf(axis)).toHaveLength(0);
+  });
+});
