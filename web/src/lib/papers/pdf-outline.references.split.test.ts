@@ -132,4 +132,21 @@ describe("round 8: line numbers in the list, and entries the print did not numbe
     const rows = rowsOf([entry(1), entry(2), entry(3), entry(4), ...body], { x: (i) => [100, 100, 100, 100, 100, 106, 112, 130, 112, 112][i] ?? 100 });
     expect(referenceEntriesOf(rows)).toHaveLength(5);
   });
+  it("a stray row that reads like a name, at another left edge, does not stop the run from being split", () => {
+    const tail = [
+      "5. Radovici O, Vass C, Solacolu I (1974) Some aspects of copper electrodeposition from",
+      "pyrophosphate electrolytes. Electrodeposition Surf Treat 2(4):263-273.",
+      "Survila A, Kanapeckait S, Staisiunas L (2017) Electrochemical processes in weakly acid",
+      "solutions containing copper glycine complexes. Electrochim Acta 259:1045-1052.",
+      "Power Sources 1999, 81-82, 300. A line that goes on in another place with the same words as one more line.",
+      "Aravinda CL, Mayanna SM, Muralidharan VS (2000) Electrochemical behaviour of alkaline",
+      "copper complexes. Proc Indian Acad Sci 112(5):543-550.",
+      "Zheng JW, Li D, Ying Y et al (2012) Copper ultrasonic electrodeposition on zinc alloy in",
+      "alkaline bath containing hydroxyethylidene diphosphonic acid. Surf Coat Technol 206:1-9.",
+    ];
+    const edges = [100, 112, 106, 112, 118, 106, 112, 106, 112];
+    const rows = rowsOf([entry(1), entry(2), entry(3), entry(4), ...tail], { x: (i) => (i < 4 ? 100 : edges[i - 4]) });
+    const out = referenceEntriesOf(rows);
+    expect(out.map((e) => e.slice(0, 8))).toEqual(["[1] A. Q", "[2] A. Q", "[3] A. Q", "[4] A. Q", "5. Radov", "Survila ", "Aravinda", "Zheng JW"]);
+  });
 });

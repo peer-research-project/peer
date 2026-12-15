@@ -3061,7 +3061,7 @@ function isReferencesHeading(heading: string): boolean {
 }
 
 /** A row that opens a reference entry: a marker and a capital ("[3] Smith", "12. Lee", "(4) Kim", "1.K.Mizushima", "1 - J.J. Smith", "1 (a) Song"). */
-const OPENS_ENTRY = /^\W*(?:\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}(?:\s*[.):\u2013-]\s*|\s+))(?:\p{Lu}|\([a-z]\))/u;
+const OPENS_ENTRY = /^\W*(?:\[\d{1,3}\]\s*|\(\d{1,3}\)\s*|\d{1,3}(?:\s*[.):\u2013-]\s*|\s+))(?:\p{Lu}|\([a-z]\))/u;
 
 /**
  * Round 8 (C-8c, ruling 35): a references heading the size and face rules cannot see: it is set smaller than the body, in
@@ -5008,21 +5008,25 @@ const UNNUMBERED_TAIL_MIN = 450;
 
 /**
  * Round 8 (C-8c, ruling 35): the rows of a numbered list's last entry, which go on into an author-year run the print did not number
- * ("26. Radovici O, ... (1974) ..." then "Survila A, ... (2017) ..." with no numbers after it). Split when two or more rows or more
- * open like an entry (author names, the row above ended an entry, a year in the row or the next), all at one left edge and that
- * edge left of the rows that carry on (a hanging indent). Returns the entries (the first keeps its number), or null.
+ * ("26. Radovici O, ... (1974) ..." then "Survila A, ... (2017) ..." with no numbers after it). Split when two or more rows open like
+ * an entry (author names, the row above ended an entry, a year in the row or the next) at one left edge, and that edge is left of the
+ * rows that carry on (a hanging indent). Returns the entries (the first keeps its number), or null.
  */
 function unnumberedRunOf(rows: readonly PdfLine[], words: Vocabulary): string[] | null {
-  const opens = rows.map((row, i) => {
+  const looksLikeOpening = rows.map((row, i) => {
     if (i === 0) return false;
     const text = row.text.trim();
     const years = PRINT_YEAR.test(text) || (rows[i + 1] !== undefined && PRINT_YEAR.test(rows[i + 1].text));
     return AUTHOR_START.test(text) && /[.\d)\]]$/.test(rows[i - 1].text.trim()) && years;
   });
-  const starters = rows.filter((_, i) => opens[i]);
-  if (starters.length < 2) return null;
-  const edge = starters[0].x;
-  if (starters.some((row) => Math.abs(row.x - edge) > 1.5)) return null;
+  // The entries open at one left edge: the edge most such rows stand at (a stray row that reads like a name, elsewhere, is not one).
+  const edges = new Map<number, number>();
+  rows.forEach((row, i) => {
+    if (looksLikeOpening[i]) edges.set(Math.round(row.x), (edges.get(Math.round(row.x)) ?? 0) + 1);
+  });
+  const [edge, count] = [...edges.entries()].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+  if (count < 2) return null;
+  const opens = rows.map((row, i) => looksLikeOpening[i] && Math.abs(row.x - edge) <= 1.5);
   const others = rows.filter((_, i) => !opens[i] && i > 0).map((row) => row.x).sort((a, b) => a - b);
   if (others.length === 0 || others[Math.floor(others.length / 2)] < edge + 3) return null;
   const entries: string[] = [];
@@ -5062,6 +5066,12 @@ function withoutLineNumbers(rows: PdfLine[]): PdfLine[] {
 }
 
 /** What no reference entry opens with: the journal's history box, an author's address block, a chapter's label (a book's lists run on, chapter after chapter). */
+/**
+ * A publisher's rights line. It also runs as a footer between the entries of a list that goes on over the page, so it ends the
+ * list only when no row after it opens an entry of its own.
+ */
+const RIGHTS_ROW = /^\W*(?:springer\s+nature\s+or\s+its\s+licensor|publisher.s\s+note|this\s+article\s+is\s+licensed|open\s+access\b|creative\s+commons|\u00A9)/i;
+
 const NOT_A_REFERENCE_ROW =
   /^\W*(?:received|accepted|revised|published|available\s+online|corresponding\s+author|e-?\s?mail|tel\.?|fax|address|(?:department|faculty|school|laboratory|institute|centre|center)\s+of)\b|^\W*c\s?h\s?a\s?p\s?t\s?e\s?r\s+(?:\d+|[ivx]+)\b/i;
 /** An e-mail address. */
@@ -5083,6 +5093,7 @@ function untilNotReference(rows: readonly PdfLine[]): PdfLine[] {
   const [modal] = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0] ?? [0];
   for (let i = 3; i < rows.length; i++) {
     const text = rows[i].text.trim();
+    if (RIGHTS_ROW.test(text) && !rows.slice(i + 1).some((row) => OPENS_ENTRY.test(row.text.trim()))) return rows.slice(0, i);
     if (/^\W*\p{Lu}/u.test(text) && (NOT_A_REFERENCE_ROW.test(text) || (EMAIL.test(text) && !READS_AS_REFERENCE.test(text)))) return rows.slice(0, i);
     if (rows[i].page !== rows[i - 1].page && /[.)\]"\u201D]$/.test(rows[i - 1].text.trim()) && Math.abs(rows[i].size - modal) >= 0.5) {
       const opening = rows.slice(i, i + 6).filter((row) => row.page === rows[i].page);

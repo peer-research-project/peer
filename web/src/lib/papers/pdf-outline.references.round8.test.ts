@@ -64,6 +64,21 @@ describe("round 8 (ruling 35): a list holds only references", () => {
     expect(out.references?.entries.join(" ")).not.toMatch(/Received|Department|@/);
   });
 
+  it("a publisher's note that runs as a footer between two pages of the list does not end it", () => {
+    const out = buildOutline([
+      page(1, [...body(), H("References"), ...BRACKETED, P("Publisher's Note Springer Nature remains neutral with regard to jurisdictional claims."), P("[5] A. Quillwort, Cells of the reed, J. Invented Bot. 12 (1990) 1-9."), P("[6] B. Sedge, Mire notes, J. Invented Bot. 13 (1991) 1-9.")]),
+    ]);
+    expect(out.references?.entries).toHaveLength(6);
+  });
+
+  it("a publisher's rights statement under the last entry is not part of it", () => {
+    const out = buildOutline([
+      page(1, [...body(), H("References"), ...BRACKETED, P("Springer Nature or its licensor holds rights."), P("author self-archiving is governed by the terms.")]),
+    ]);
+    expect(out.references?.entries).toHaveLength(4);
+    expect(out.references?.entries.join(" ")).not.toMatch(/Springer|rightsholder/);
+  });
+
   it("a page after the last entry that opens with a table is not part of it", () => {
     const out = buildOutline([
       page(1, [...body(), H("References"), ...BRACKETED]),
