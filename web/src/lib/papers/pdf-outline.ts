@@ -2794,6 +2794,65 @@ function continuesInBodyFace(line: PdfLine, under: PdfLine | undefined): boolean
   return !!under && under.page === line.page && under.font !== line.font && Math.abs(under.size - line.size) <= HEADING_WRAP_SIZE && line.y > under.y && line.y - under.y <= line.size * HEADING_WRAP_LEADING;
 }
 
+/** Round 8 (C-8a, ruling 36): this many lines of one face, size and left edge at one leading, through the line, are a paragraph (a bio set in a face of its own). */
+const PARAGRAPH_RUN_MIN = 4;
+/**
+ * Round 8 (C-8a, ruling 36): whether `read[index]` stands in a paragraph set in a face of its own (an author's bio, a scan page whose whole text is another
+ * face than the paper's): four lines or more, through it, in one face and one size (not larger than the body), on one left edge (two ems), each one a leading
+ * under the one above, with a sentence's end (a word, a full stop) in them. A heading's own face does not run on for four lines of prose.
+ */
+function inParagraphRun(read: readonly PdfLine[], index: number, skipped: readonly boolean[], body: { size: number }): boolean {
+  const line = read[index];
+  if (line.block || (line.titleSize ?? line.size) >= body.size * HEADING_SIZE_RATIO) return false;
+  const joins = (a: PdfLine, b: PdfLine): boolean =>
+    !b.block && b.page === a.page && b.font === a.font && Math.abs(b.size - a.size) <= HEADING_WRAP_SIZE && Math.abs(leftOf(b) - leftOf(line)) <= body.size * SAME_COLUMN_EMS;
+  const run = [line];
+  for (let j = index - 1; j >= 0 && !skipped[j] && joins(read[j + 1], read[j]) && read[j].y > read[j + 1].y && read[j].y - read[j + 1].y <= line.size * HEADING_WRAP_LEADING; j--) run.unshift(read[j]);
+  for (let j = index + 1; j < read.length && !skipped[j] && joins(read[j - 1], read[j]) && read[j - 1].y > read[j].y && read[j - 1].y - read[j].y <= line.size * HEADING_WRAP_LEADING; j++) run.push(read[j]);
+  return run.length >= PARAGRAPH_RUN_MIN && run.some((row) => /\p{Ll}{2,}\.(?:\s|$)/u.test(row.text.trim()));
+}
+
+/**
+ * Round 8 (C-8a, ruling 36): whether `read[index]`, a numbered line that is a whole sentence ("3. The O'3 phase has monoclinic distortions of the O3 phase."),
+ * is a line of a paragraph: it ends a sentence, has eight words or more, is no run-in title (`NUMBERED_RUN_IN`), and the lines above and under it are in its own
+ * face and size, on its left edge, a leading away (the number is the end of the sentence before, "2 or" / "3. The ...").
+ */
+function numberedSentenceInParagraph(read: readonly PdfLine[], index: number, body: { size: number }): boolean {
+  const line = read[index];
+  const text = line.text.trim();
+  if (line.block || !/[.!?]$/.test(text) || text.split(/\s+/).length < 8 || NUMBERED_RUN_IN.test(text)) return false;
+  const tight = (other: PdfLine | undefined, drop: number): boolean =>
+    !!other && !other.block && other.page === line.page && other.font === line.font && Math.abs(other.size - line.size) <= HEADING_WRAP_SIZE &&
+    Math.abs(leftOf(other) - leftOf(line)) <= body.size * SAME_COLUMN_EMS && drop > 0 && drop <= line.size * HEADING_WRAP_LEADING;
+  const above = read[index - 1];
+  const below = read[index + 1];
+  return tight(above, above ? above.y - line.y : 0) && tight(below, below ? line.y - below.y : 0);
+}
+
+/**
+ * Round 8 (C-8a, ruling 36): a short unnumbered line that stands among a figure's other labels: four lines or more on its page within six leadings, within
+ * a column and a half to either side of it, all of them short (40 characters or fewer), on three left edges that are an em or more apart. A figure's
+ * labels ("Bridging H3O+ bayerite", "H1-3 phase", "O K-edge") are scattered; a heading has paragraph lines (long) by it, or lines on one edge.
+ */
+function standsAmongLabels(read: readonly PdfLine[], index: number, skipped: readonly boolean[], body: { size: number }, pitch: number): boolean {
+  const line = read[index];
+  const text = line.text.trim();
+  if (line.block || text.length > LABEL_CHARS_MAX || text.split(/\s+/).length > LABEL_WORDS_MAX || sectionNumberOf(text) !== null || canonicalizeHeading(text) !== "body") return false;
+  const reachY = (pitch > 0 ? pitch : body.size * 1.2) * 6;
+  const reachX = body.size * 12;
+  const near: PdfLine[] = [];
+  for (let j = 0; j < read.length; j++) {
+    const other = read[j];
+    if (j === index || skipped[j] || other.block || other.page !== line.page || Math.abs(other.y - line.y) > reachY) continue;
+    if (rightOf(other) < leftOf(line) - reachX || leftOf(other) > rightOf(line) + reachX) continue;
+    near.push(other);
+  }
+  if (near.length < 4 || near.some((other) => other.text.trim().length > LABEL_CHARS_MAX)) return false;
+  const edges: number[] = [];
+  for (const row of [line, ...near]) if (!edges.some((edge) => Math.abs(edge - leftOf(row)) < body.size)) edges.push(leftOf(row));
+  return edges.length >= 3;
+}
+
 /** Round 7 (C-7a): a section number printed twice in a row: "6.2.2. 6.2.2. Diagnosing". */
 const REPEATED_NUMBER = /^(\d+(?:\.\d+)+\.?)\s+\1\s+(?=\S)/;
 /** Round 7 (C-7a, ruling 29): a table's or figure's own label, with nothing after it ("Table 3a", "Fig. 2"): the caption's number, not a heading. */
@@ -2805,12 +2864,38 @@ const AUTHOR_RUNNING_HEAD = /\bet\s*a[l1I[]\.?\s*\/\s*\p{L}.*(?:\s\d[\d ]{0,5})$
 /** Round 7 (C-7a, ruling 29): a patent claim cites the claim it depends on: "of claim 1", "according to claim 3", "in any one of claims 1 to 4". */
 const CLAIM_CITATION = /\b(?:of|in|to|by|with|from)\s+(?:any\s+(?:one\s+)?of\s+)?claims?\s+\d+/;
 
+/** Round 8 (C-8a, ruling 36): a line this long (characters) holds the words of a sentence; its size is the size most of them are set in. */
+const LONG_LINE_CHARS = 40;
+/** Round 8 (C-8a, ruling 36): a stray larger run lifts a line by less than this share of the body's size (a "\u00B5", a superscript; a drop cap is more). */
+const STRAY_RUN_RATIO_MAX = 1.5;
+/** Round 8 (C-8a, ruling 36): a line's characters are at the body's size when `titleSize` is within this share of it. */
+const STRAY_DOMINANT_SLACK = 1.05;
+/** Round 8 (C-8a, ruling 36): a number with no stop or bracket after it ("10 mol%", "9 An intermediate domain"). */
+const BARE_NUMBER_LEAD = /^\d{1,3}\s+\S/;
+/**
+ * Round 8 (C-8a, ruling 36): the words after a bare number read as a sentence and not as a title: they open with a small letter (a unit, "4 into 2"), or
+ * they end on a hyphen the page broke a word at (six words or more), on a sentence's full stop (five or more) or on a word no title ends on (nine or more).
+ * A heading that wraps ("3 Thermal and electro-" / "chemical stability") is short of these.
+ */
+function readsAsProseAfterNumber(rest: string): boolean {
+  const words = rest.trim().split(/\s+/).length;
+  const tail = rest.trim();
+  return (
+    /^\p{Ll}/u.test(tail) ||
+    (words >= 6 && /[-\u2010\u2011\u2212]$/.test(tail)) ||
+    (words >= 5 && /\p{Ll}[)\]]?[.!?]$/u.test(tail)) ||
+    (words >= 9 && FRAGMENT_END.test(tail))
+  );
+}
+
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
 function candidateOf(line: PdfLine, body: { size: number; font: string }): string | null {
   // Round 7 (C-7a, ruling 29, A5 D6): a number the print sets twice ("6.2.2. 6.2.2. Diagnosing LLI") is one number.
   const text = line.text.trim().replace(REPEATED_NUMBER, "$1 ");
   if (text.length === 0 || text.length > HEADING_MAX) return null;
   if (CAPTION.test(text) || BARE_LABEL.test(text) || AUTHOR_RUNNING_HEAD.test(text)) return null;
+  // Round 8 (C-8a, ruling 36): a line that opens with a vertical bar is a journal template's strip of author names ("| Shen Dillon", "| Zhiqiang Ning | Hongwei Xie |").
+  if (/^\|/.test(text)) return null;
   if (isDropCap(line, body)) return null;
   // C P12-74 (R3, B P12-73 M1): a single letter b to h between spaces, or at an end of the line, is a figure's panel
   // label ("a Charge curve  b Discharge curve"): the line is figure text, not a heading.
@@ -2820,7 +2905,13 @@ function candidateOf(line: PdfLine, body: { size: number; font: string }): strin
   if (QUOTED_KEY.test(text)) return null;
   // Round 5 (C-5b, A4 N4, ruling 24): a list of people ("Kisuk Kang, Ying Shirley Meng, ... Gerbrand Ceder*") is an author line.
   if (isAuthorList(text)) return null;
+  // Round 8 (C-8a, ruling 36): a run that starts left of the page, far from where its ink begins, is a rotated axis title or a column of rotated
+  // print (a bio set on its side), never a heading.
+  if (line.x < 0 && leftOf(line) - line.x > body.size * 5) return null;
   const numbered = sectionNumberOf(text);
+  // Round 8 (C-8a, ruling 36): a bare number (no stop after it) that no part opens with ("0 Elsevier ...") or one that opens a sentence ("10 mol%. These ...",
+  // "4 into 2", "9 An intermediate domain ... found.") is a quantity or a legend's mark, never a section.
+  if (numbered && BARE_NUMBER_LEAD.test(text) && (numbered[1] === "0" || readsAsProseAfterNumber(numbered[2]))) return null;
   // Round 7 (C-7a, ruling 29): a numbered line that cites another claim ("3. The electrode material of claim 1, wherein ...") is a patent's
   // claim, never a section.
   if (numbered && CLAIM_CITATION.test(text)) return null;
@@ -2851,7 +2942,13 @@ function candidateOf(line: PdfLine, body: { size: number; font: string }): strin
     if (line.size < body.size * NUMBERED_SIZE_RATIO) return null;
     return text;
   }
-  const bigger = line.size >= body.size * HEADING_SIZE_RATIO;
+  // Round 8 (C-8a, ruling 36): one oversized run (a "\u00B5", a superscript set in a symbol face) lifts `size` for the whole line; a long line whose
+  // characters are mostly set at the body's size is not set larger (`titleSize`).
+  // A drop word or a drop cap (several times the body's size) is another matter (`isDropCap`, the opening's start).
+  // Most of its characters must be at the body's size (a title whose OCR sizes jitter around the larger size stays larger).
+  const strayRun = text.length >= LONG_LINE_CHARS && line.titleSize !== undefined && line.titleSize <= body.size * STRAY_DOMINANT_SLACK && line.size < body.size * STRAY_RUN_RATIO_MAX;
+  const dominant = strayRun ? line.titleSize! : line.size;
+  const bigger = dominant >= body.size * HEADING_SIZE_RATIO;
   const otherFace = line.font !== body.font && line.size >= body.size * 0.95;
   if (!bigger && !otherFace) return null;
   // A font change can be an inline emphasis inside prose. A lowercase opening
@@ -4516,6 +4613,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     // Round 6 (C-6b, A5 D2): nor is a long line set at the body's size, in a face of its own (a paragraph's italic opening words), that stands
     // directly under a heading set larger, that ends on a word no title ends on and goes on in the face below it: it is the text the heading heads. Taken as a heading it flushed the heading above it empty.
     if (next && !runIn && !sectionNumberOf(next) && next.length > 40 && line.size < body.size * HEADING_SIZE_RATIO && lastHeading !== null && lastHeading.page === line.page && lastHeading.size >= line.size * 1.1 && lastHeading.y > line.y && lastHeading.y - line.y <= body.size * 3.2 && FRAGMENT_END.test(next.trim()) && continuesInBodyFace(line, read[i + 1])) next = null;
+    // Round 8 (C-8a, ruling 36): a line in the middle of a paragraph set in a face of its own, and a short line among a figure's labels, are not headings.
+    if (next && !runIn && !sectionNumberOf(next) && (inParagraphRun(read, i, skipped, body) || standsAmongLabels(read, i, skipped, body, pitch))) next = null;
+    if (next && !runIn && sectionNumberOf(next) && numberedSentenceInParagraph(read, i, body)) next = null;
     // A numbered heading can wrap onto a lowercase line in the same face.
     if (!next && heading !== null && sectionNumberOf(heading) && line.font !== body.font && wrapsHeading(lastHeading, line, line.text)) {
       heading = joinLines(heading, line.text.trim(), vocab);
