@@ -246,6 +246,8 @@ const APPENDIX_NUMBER = /^(?:[A-Z]|[IVX]+)(?:\.\d+)*\.?\s+\S/;
 /** A heading named only by its bucket's words is a short line: a reference entry the page set as a
  *  heading is longer than this, carries a comma after its authors or the year of its journal. */
 const PLAIN_HEADING_WORDS = 8;
+/** Round 9 (C-9c): a heading set this many times larger than a reference list found by its words alone is a title, not an entry of the list. */
+const NEW_ARTICLE_SIZE = 1.4;
 const PRINT_YEAR = /\b(?:1[5-9]|20)\d\d\b/;
 
 type TailPart = "note" | "argument" | "out" | "appendix" | null;
@@ -4820,6 +4822,15 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
         } else if (inRefs && refs !== null) {
           const own = heading.trim().replace(GLYPH_LEAD, "").replace(SECTION_LEAD, "");
           const entryLike = own.split(/\s+/).length > PLAIN_HEADING_WORDS || own.includes(",") || PRINT_YEAR.test(own);
+          // Round 9 (C-9c, ruling 40): a list found by its words alone, then a heading set well larger than the list (a title:
+          // the next article of a bound volume, on the page the list ends) is no entry. The list is closed, and the text
+          // under it is read, as it was before the list was found.
+          if (refs.bare === true && headingSize > refs.size * NEW_ARTICLE_SIZE) {
+            inRefs = false;
+            reading = true;
+            resumed = true;
+            continue;
+          }
           if (entryLike) refs.lines.push(line);
           else if (sectionNumberOf(heading) !== null || headingSize > refs.size * 1.05) inRefs = false;
         }
