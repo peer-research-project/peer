@@ -887,20 +887,39 @@ function abstractSentences(text: string): string[] {
  * document's page numbers, which may be another version, or no PDF at all
  * (P9-42, §1h.67). The reading is still the paper's (`paperId`).
  */
+/**
+ * Ruling 32: the abstract the reading page sets. `stored` is the record's abstract line; when the extracted document's own
+ * abstract section starts with it and goes on, that section is the abstract (the line is its first sentences, cut by
+ * `abstractLine` for the feed card). Anything else (a feed paper's own abstract, a document with no abstract section, a
+ * line that is not a prefix of it) keeps the record's text, as it was.
+ */
+export function wholeAbstractOf(stored: string, doc: ExtractedDocument | undefined): string {
+  if (!doc || stored === "") return stored;
+  const section = doc.sections.find((candidate) => candidate.canonical === "abstract");
+  if (!section) return stored;
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const whole = flat(section.text);
+  const line = flat(stored);
+  const head = line.replace(/\u2026$/, "").trimEnd();
+  return head !== "" && whole.length > line.length && whole.startsWith(head) ? whole : stored;
+}
+
 export function buildReading(
   paper: Paper,
   fullText: FullTextResult | null,
   now: Date = new Date(),
   options: { figuresFrom?: string } = {},
 ): PaperReading {
-  const intro = paper.summaryIntro?.trim() ?? "";
+  const doc = fullText?.status === "ok" ? fullText.doc : undefined;
+  // Ruling 32 (round 7): the reading page shows the whole abstract. An upload keeps only its first 1,200 characters, cut
+  // at a sentence's end, as the abstract line of its feed card (`abstractLine`); the reading has the paper's own text.
+  const intro = wholeAbstractOf(paper.summaryIntro?.trim() ?? "", doc);
   const discussion = paper.summaryResultDiscussion?.trim() ?? "";
   const sentences = abstractSentences([intro, discussion].filter(Boolean).join("\n\n"));
   const introCount = intro ? abstractSentences(intro).length : 0;
   const marks = pickSkimMarks(sentences);
 
   const provenance = buildProvenance(paper, sentences, fullText);
-  const doc = fullText?.status === "ok" ? fullText.doc : undefined;
 
   // One split of the document for both the body and its map (§1f.1), so
   // map row k is body section k.

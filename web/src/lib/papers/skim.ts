@@ -127,8 +127,8 @@ export function splitSentences(text: string): string[] {
 export const ABSTRACT_LINE_MAX = 1_200;
 
 /**
- * The abstract line an upload stores and the reading page sets as its
- * abstract: the abstract's whole sentences, as many as fit in `max`
+ * The abstract line an upload stores (the feed card's line and the abstract the model is given; ruling 32: the reading page no longer sets
+ * this line, it sets the document's whole abstract, `wholeAbstractOf`): the abstract's whole sentences, as many as fit in `max`
  * characters, so it ends where a sentence ends — never inside a word or a
  * number ("0.5": the splitter needs whitespace after the period, `Fig.` and
  * `et al.` are not ends). An abstract that fits comes back as it is.
