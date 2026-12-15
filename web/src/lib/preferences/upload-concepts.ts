@@ -49,7 +49,10 @@ import { ABBREVIATION_GROUPS, canonicalize, isGenericTerm } from "@/lib/scoring/
 // composed, control characters removed, the OCR-layer flag (`textQuality`), scan headings, running heads and cover
 // furniture, the unlabelled abstract, side-by-side captions, and equation numbers with their page and box. Text cached
 // under 16 holds the wrong characters and headings, so every stored upload is read again once (nothing is deleted).
-export const UPLOAD_CONCEPT_EXTRACTION_VERSION = 17;
+// 18 (PDF garbled text, round 7): fake headings (line numbers, list items, claims, plot and table labels, a repeated
+// title) kept out, chapter equation labels such as (3.8) read, the "ti" ligature voted, and the reference list kept apart
+// as `references`. Text cached under 17 lacks them, so every stored upload is read again once (nothing is deleted).
+export const UPLOAD_CONCEPT_EXTRACTION_VERSION = 18;
 
 // A conservative, local phrase extractor. No document text is sent to a model
 // for preference learning. References, author blocks and boilerplate are out.

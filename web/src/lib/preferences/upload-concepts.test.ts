@@ -370,11 +370,12 @@ describe("R-C3b no facet label holds a verb (W20)", () => {
 // that reads the stored PDF again (nothing is deleted).
 describe("the extraction version after verb-holding phrases left the facets (R-C3b)", () => {
   // PDF garbled text round 3: the PDF reading changed, so the version is 17 (an upload cached under 16 is read again).
-  it("is 17", () => {
-    expect(UPLOAD_CONCEPT_EXTRACTION_VERSION).toBe(17);
+  // PDF garbled text round 7: the PDF reading changed again, so the version is 18 (an upload cached under 17 is read again).
+  it("is 18", () => {
+    expect(UPLOAD_CONCEPT_EXTRACTION_VERSION).toBe(18);
   });
 
-  it("stamps 17 on every concept it extracts", () => {
-    expect(extractUploadConcepts(doc).every((c) => c.extractionVersion === 17)).toBe(true);
+  it("stamps 18 on every concept it extracts", () => {
+    expect(extractUploadConcepts(doc).every((c) => c.extractionVersion === 18)).toBe(true);
   });
 });

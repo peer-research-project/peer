@@ -175,7 +175,9 @@ export interface PaperReading {
   // 20 → 21 (PDF garbled text, round 3): equations gain `page`/`box`/`imageUrl`/`ocrText`, the reading gains
   // `originalPages` and `textQuality`, and a PDF's text and headings are read anew; a reading cached under 20 has none
   // of them and the old wrong characters. Read again once.
-  version: 21;
+  // 21 → 22 (PDF garbled text, round 7): the reading gains `references` (the reference list, kept apart from the
+  // sections) and the whole abstract, and a PDF's headings and equation labels are read anew. Read again once.
+  version: 22;
   sourceFingerprint?: string;
   paperId: string;
   builtAt: string;
@@ -967,7 +969,7 @@ export function buildReading(
   omitted.push({ block: "nextStep", reason: "needs_key" });
 
   return {
-    version: 21,
+    version: 22,
     sourceFingerprint: fingerprintReadingSource(paper),
     paperId: paper.id,
     builtAt: now.toISOString(),
