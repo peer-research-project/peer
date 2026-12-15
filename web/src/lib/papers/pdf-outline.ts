@@ -2122,6 +2122,11 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
     bandRows.push(...down.taken);
   }
   const kept = [...rows, ...bandRows];
+  // Round 8 (C-8d, ruling 37): a stack with no number of its own whose band holds the opening of a figure's or a table's caption
+  // ("FIGURE 5 0": the caption, with a tick the OCR layer of a scanned plot read into its row) or a plot's axis (a row of four plain numbers or
+  // more that only rise or only fall: "5 6 7 8 9 10 11 12 13") is a figure's labels, however tight its rows stand: no box, never a
+  // picture of a plot; so is a band of three table rows or more (set tight). (A row of subscripts and exponents - "2 9 4 8", "2 2" - neither rises nor falls: it is the equation's own.)
+  if (!rows.some((row) => equationOf(row) !== null || ORPHAN_LABEL.test(row.text.trim())) && (kept.some((row) => CAPTION_OPENING.test(row.text.trim()) || isAxisRow(row)) || kept.filter(isTableRow).length >= TABLE_ROWS)) return null;
   // Prose lines closer to the rows than the room a display needs (the first and last prose line leave no gap): the box is the rows' own.
   if (y1 <= y0 || y1 < top || y0 > bottom) {
     y1 = Math.max(...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
@@ -2139,6 +2144,23 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
   const x1 = Math.max(...kept.map(rightOf));
   const r = (n: number) => Math.round(n * 10) / 10;
   return { page, box: [r(x0 - 3), r(y0), r(x1 + 3), r(y1)], rows: bandRows };
+}
+
+/** Round 8 (C-8d): this many rows of a table's numbers (`isTableRow`) are a table's, not an equation's. */
+const TABLE_ROWS = 3;
+/** Round 8 (C-8d): a row of a table of measured values: three numbers or more, two of them with a decimal point ("2 (3, 1, 1) 2.527 2.522 42.04"). A matrix of whole numbers is not one. */
+function isTableRow(line: PdfLine): boolean {
+  return !line.block && isNumberRow(line) && (line.text.match(/(?:^|[\s(])-?\d+\.\d+/g) ?? []).length >= 2;
+}
+/** Round 8 (C-8d): the first words of a figure's, a table's or a scheme's caption: "FIGURE 5", "Fig. 2.", "Table 3". */
+const CAPTION_OPENING = /^(?:fig(?:ure)?s?|tables?|scheme)\.?\s*\d+\b/i;
+const AXIS_TICKS = 4;
+/** Round 8 (C-8d): a plot's axis as a row of text: this many plain numbers or more, each above the one before it (or each below it). */
+function isAxisRow(line: PdfLine): boolean {
+  const tokens = line.text.trim().split(/\s+/);
+  if (line.block || tokens.length < AXIS_TICKS || !tokens.every((token) => /^-?\d+(?:\.\d+)?$/.test(token))) return false;
+  const values = tokens.map(Number);
+  return values.every((v, i) => i === 0 || v > values[i - 1]) || values.every((v, i) => i === 0 || v < values[i - 1]);
 }
 
 /** A control character (U+0000-001F) with a neighbour that is not a letter or a digit: the glyph a font could not map. */
