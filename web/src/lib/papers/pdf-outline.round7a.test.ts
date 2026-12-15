@@ -204,3 +204,29 @@ describe("item 5 (A5 D4): a table's own label, a running head with authors, a nu
     expect(got.some((x) => x.startsWith("6.2.2. 6.2.2."))).toBe(false);
   });
 });
+
+describe("item 6 (A5 D4): the paper's own title printed again on a later page", () => {
+  const TITLE = "Quillwort cells as a critical barrier for slow growth of marsh beds";
+  const doc = (): PdfPageText[] => [
+    page(1, [
+      { text: TITLE, at: { height: 24, fontName: "display" } },
+      { text: "Wren Fenwick and Odile Marsh", gap: 30 },
+      ...prose(), BIG("1. Introduction"), ...prose(),
+    ]),
+    page(2, [...prose(), { text: TITLE, gap: 30, at: { height: 11, fontName: "display" } }, ...prose(), BIG("2. Methods"), ...prose()]),
+  ];
+
+  it("does not take a later copy of the title for a heading", () => {
+    const got = heads(doc());
+    expect(got.filter((x) => x.includes("Quillwort cells as a critical barrier"))).toEqual([]);
+    expect(got).toEqual(expect.arrayContaining(["1. Introduction", "2. Methods"]));
+  });
+
+  it("still takes a heading of its own that holds most of the title's words and goes on, or leaves one out", () => {
+    const pages = doc();
+    pages[1] = page(2, [...prose(), { text: "Slow growth of marsh beds", gap: 30, at: { height: 11, fontName: "display" } }, ...prose(), BIG("2. Methods"), ...prose()]);
+    expect(heads(pages)).toContain("Slow growth of marsh beds");
+    pages[1] = page(2, [...prose(), { text: "Quillwort cells as a critical barrier for slow growth of marsh beds: Variations", gap: 30, at: { height: 11, fontName: "display" } }, ...prose(), BIG("2. Methods"), ...prose()]);
+    expect(heads(pages).some((x) => x.endsWith("beds: Variations"))).toBe(true);
+  });
+});

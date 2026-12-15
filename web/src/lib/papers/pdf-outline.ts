@@ -4467,9 +4467,16 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   }
   let lastHeading: PdfLine | null = null;
 
+  // Round 7 (C-7a, ruling 29): the paper's own title printed again on a later page (a journal's citation block, a cover sheet) is neither a
+  // heading nor a paragraph: a line of the title's words, all of them and no other (a sub-heading that starts with most of the title's words
+  // and goes on, or leaves one out, is a heading of its own).
+  const titleText = title ? titleWords(title).join(" ") : "";
+  const copiesTitle = (line: PdfLine): boolean =>
+    titleText.split(" ").length >= 4 && line.page > 1 && !line.block && titleWords(line.text).join(" ") === titleText;
+
   for (let i = 0; i < read.length; i++) {
     const line = read[i];
-    if (skipped[i] || figureText.has(i)) continue;
+    if (skipped[i] || figureText.has(i) || copiesTitle(line)) continue;
     const caption = captionAt(read, i, pitch, body, furniture, (j) => skipped[j] || figureText.has(j));
     if (caption) {
       // A caption belongs to the figure pool, not to the prose it interrupts.
