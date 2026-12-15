@@ -1973,7 +1973,7 @@ function wordsOf(text: string): string[] {
   return text
     .split(/\s+/)
     .map((token) => token.replace(/^[([{"'\u201c\u2018]+|[)\]}.,;:!?"'\u201d\u2019]+$/gu, ""))
-    .filter((token) => LATIN_WORD.test(token) && LATIN_ONLY.test(token) && !MATH_FUNCTIONS.has(token.toLowerCase()) && !MATH_FONT_LETTER.test(token));
+    .filter((token) => LATIN_WORD.test(token) && LATIN_ONLY.test(token) && !MATH_FUNCTIONS.has(token.toLowerCase()) && !MATH_FONT_LETTER.test(token) && !BRACKET_PIECES.test(token));
 }
 
 /** The ink edges of a row (`x` itself is the row's first run, a blank one included). */
@@ -2011,6 +2011,30 @@ function columnOf(page: readonly PdfLine[], rows: readonly PdfLine[], body: { si
   );
   if (wide.length === 0) return { left: x0, right: x1 };
   return { left: Math.min(...wide.map(leftOf)), right: Math.max(...wide.map(rightOf)) };
+}
+
+/** Round 8 (C-8d): two prose lines never stand closer than the paper's leading; a row this share of it (or less) from the display's edge is the display's. */
+const DISPLAY_ROW_TIGHT = 0.9;
+/** Round 8 (C-8d): a stack of this many rows set at that spacing is closed by a gap of more than `DENSE_CLOSE` leadings. */
+const DENSE_ROWS = 3;
+const DENSE_CLOSE = 1.8;
+/** Round 8 (C-8d): the pieces a font's tall brackets are cut into come out of the text layer as the letters j and z ("jj", "zzj"): never a word. */
+const BRACKET_PIECES = /^[jz]+$/;
+
+/** Round 8 (C-8d): what notation holds that a sentence does not: an operator, a radical, a sum, a Greek letter, a brace, a bar, or a character the text layer could not read. */
+const NOTATION_CHAR = /[=+\u2212\u00d7\u00f7\u221a\u2211\u222b\u2202\u2248\u00b1\u00b5^_{}|\ufffd\u0370-\u03ff]/u;
+/** A row that is not plainly a sentence's: under three words, not led into or carried on by a word ("where", "and"), not an introduction
+ *  ("as:"), no letter run of twelve or more (a table's label whose words ran together), and either set in a face of its own (not the body's)
+ *  or holding notation: "mixing, or" under a display is the sentence's. */
+function isDisplayRowShape(line: PdfLine, body: { font: string }): boolean {
+  const text = line.text.trim();
+  return (
+    wordsOf(text).length < 3 &&
+    !LEAD_WORDS.has((text.split(/\s+/)[0] ?? "").toLowerCase()) &&
+    !/:\s*$/.test(text) &&
+    !/\p{L}{12,}/u.test(text) &&
+    (line.font !== body.font || NOTATION_CHAR.test(text))
+  );
 }
 
 /** Whether a row is a line of a sentence (a display equation is not one): three words, or two flush with the column, or one long word of the body's face. */
@@ -2079,13 +2103,33 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
     const ahead = candidates.filter((line) => (direction === 1 ? line.y > start + 0.5 : line.y < start - 0.5)).sort((a, b) => direction * (a.y - b.y));
     const taken: PdfLine[] = [];
     let edge = direction === 1 ? topRow : bottomRow;
+    // Round 8 (C-8d): how many rows in a row the walk has taken at the tight spacing of a stack (see `DENSE_CLOSE`).
+    let dense = 0;
+    // ... and whether it has taken a row that read as prose for the display: a prose line far past it is then no wall of the band (the
+    // figure caption under a one-line display), the band ends where its own rows end.
+    let reclassed = false;
     for (const line of ahead) {
       let k = kind(line);
       // A lone digit is furniture (a folio) wherever it stands, and is also a fraction's "3": within the display's reach it is the latter.
       if (k === "wall" && FOLIO.test(line.text.trim()) && Math.abs(line.y - edge.y) <= gap) k = "band";
+      // Round 8 (C-8d, ruling 37): a row of fewer than three words that stands tighter to the display than two lines of prose ever stand
+      // (0.9 of the paper's leading) is a row of the display whatever its letters say ("k = A expjj zz", "σ = jj + zz": the font's
+      // bracket pieces read as words of two letters; "PeakHeighti − PeakHeightk": a numerator named in words). The band goes on past it.
+      if (k === "prose" && ctx.leading > 0 && Math.abs(line.y - edge.y) <= ctx.leading * DISPLAY_ROW_TIGHT && isDisplayRowShape(line, ctx.body)) {
+        k = "band";
+        reclassed = true;
+      }
+      if (reclassed && (k === "prose" || k === "wall") && Math.abs(line.y - edge.y) > gap) return { taken, edge, stop: null, neighbour: false };
+      // A stack of three rows or more set tight ends where the rows stop being tight: a loose row two lines further up is another thing
+      // (a table, the next display that no symbol vouches for), and the band must not go on through it to the prose past it.
+      if (k === "band" && dense >= DENSE_ROWS && ctx.leading > 0 && Math.abs(line.y - edge.y) > ctx.leading * DENSE_CLOSE) return { taken, edge, stop: null, neighbour: false };
+      // Past such a row, a row that stands wholly to the left of the row before it (two sizes clear of it) is the other column's: the
+      // band's end (the band went on only because the sentence-shaped rows no longer stop it).
+      if (reclassed && k === "band" && rightOf(line) < leftOf(edge) - 2 * line.size && !ORPHAN_LABEL.test(edge.text.trim())) return { taken, edge, stop: null, neighbour: false };
       if (k === "wall" || k === "prose") return { taken, edge, stop: line, neighbour: false };
       if (k === "equation") return { taken, edge, stop: line, neighbour: true };
       if (Math.abs(line.y - edge.y) > gap) return { taken, edge, stop: null, neighbour: false };
+      dense = ctx.leading > 0 && Math.abs(line.y - edge.y) <= ctx.leading * DISPLAY_ROW_TIGHT ? dense + 1 : 0;
       taken.push(line);
       edge = line;
     }

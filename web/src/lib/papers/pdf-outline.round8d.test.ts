@@ -94,3 +94,93 @@ describe("item 1: a stack of a figure's tick labels gets no box", () => {
     expect(eq?.box).toBeDefined();
   });
 });
+
+describe("item 2: the rows over the numbered row of a display are in its band", () => {
+  const TOP = 780 - 5 * 12 - 36;
+  const at = (text: string, y: number, x: number, fontName = "math"): Placed => ({ y, items: [item(text, { y, x, width: text.length * 4.6, fontName })] });
+  const numbered = (text: string, label: string, y: number, x = 100): Placed => ({
+    y,
+    items: [item(text, { y, x, width: text.length * 4.6, fontName: "math" }), item(label, { y, x: 330, width: 18 })],
+  });
+  const eqOf = (page: PdfPageText, number: string) => firstEquations(page).find((e) => e.number === number);
+
+  it("takes a numerator named in words ('PeakHeighti − PeakHeightk', one long run of letters) set tight over the row", () => {
+    const eq = eqOf(
+      pageWith((top) => [at("PeakHeighti − PeakHeightk", top + 5.5, 150), numbered("LAM(%) = × 100%", "(9)", top), at("PeakHeighi", top - 5.5, 160)]),
+      "(9)",
+    );
+    expect(eq?.box && eq.box[3]).toBeGreaterThan(TOP + 5.5 + 6);
+  });
+
+  it("takes the display's main row when its bracket pieces ('jj zz') read as words, and the numerator over it", () => {
+    const eq = eqOf(
+      pageWith((top) => [
+        at("i−E y", top + 16.8, 150),
+        at("j a z", top + 13.1, 150),
+        at("k = A expjj zz", top + 9.2, 100, "body"),
+        numbered("k RT {", "(7)", top),
+      ]),
+      "(7)",
+    );
+    expect(eq?.box && eq.box[3]).toBeGreaterThan(TOP + 16.8 + 6);
+  });
+
+  it("takes rows whose words are only bracket pieces ('jj zz', 'zzj') as notation, not as a sentence", () => {
+    const eq = eqOf(
+      pageWith((top) => [at("jω zj ΔG z", top + 14, 150), at("0 j zjj zz jj zz", top + 9.5, 100, "body"), numbered("j g z = 3π k TB", "(2)", top)]),
+      "(2)",
+    );
+    expect(eq?.box && eq.box[3]).toBeGreaterThan(TOP + 14 + 6);
+  });
+
+  it("stops a tight stack at the loose row two lines above it (the box does not run on through another display to the prose)", () => {
+    // The gap to the prose is 90 pt, so the loose rows stand well under it.
+    const top = 780 - 5 * 12 - 90;
+    const eq = eqOf(
+      pageWith(
+        (t) => [at("a b", t + 52, 150), at("c d", t + 40, 150), at("e f", t + 14, 150), at("g h", t + 10, 150), at("m n", t + 5, 150), numbered("x = y + z", "(5)", t)],
+        90,
+      ),
+      "(5)",
+    );
+    expect(eq?.box).toBeDefined();
+    expect(eq?.box && eq.box[3]).toBeLessThan(top + 14 + 14);
+  });
+
+  it("leaves a tight two-word line of the sentence (the body's face, no notation) as prose: the box stops under it", () => {
+    const top = 780 - 5 * 12 - 36;
+    const eq = eqOf(pageWith((t) => [at("mixing, or", t + 8, 100, "body"), numbered("x = y + z", "(5)", t)]), "(5)");
+    expect(eq?.box && eq.box[3]).toBeLessThan(top + 8);
+  });
+
+  it("keeps the box when the prose below a display with a tight row is far off (a caption at the foot of the page)", () => {
+    const rows = [
+      { y: 650, items: [item("jm t tm", { y: 643.2, x: 100, fontName: "math", width: 40 })] },
+      numbered("x = y + z", "(5)", 650),
+    ];
+    const page: PdfPageText = { page: 1, items: [...prose(PROSE_A, 780), ...rows, ...prose(PROSE_B, 400)].flatMap((r) => r.items) };
+    const eq = eqOf(page, "(5)");
+    expect(eq?.box).toBeDefined();
+  });
+
+  it("does not take a row of the other column (wholly to the left of the display's rows) into the band", () => {
+    const eq = eqOf(
+      pageWith((t) => [
+        at("a b", t + 14, 340),
+        at("H = k", t + 10, 95),
+        at("PeakHeighti − PeakHeightk", t + 5, 340),
+        numbered("x = y + z", "(5)", t, 330),
+      ]),
+      "(5)",
+    );
+    expect(eq?.box && eq.box[0]).toBeGreaterThan(200);
+  });
+
+  it("still stops at a sentence of three words, tight or not", () => {
+    const eq = eqOf(
+      pageWith((top) => [at("where the symbols stand for these", top + 8, 100, "body"), numbered("x = y + z", "(5)", top)]),
+      "(5)",
+    );
+    expect(eq?.box && eq.box[3]).toBeLessThan(TOP + 8);
+  });
+});
