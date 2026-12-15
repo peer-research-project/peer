@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedDocument } from "./html-text";
 import { REPORT_CAPS, sanitizePaperReport, type PaperReport } from "./report";
 import { verifyReportEvidence } from "./evidence";
+import { unansweredQuestions } from "@/components/reader/for-your-questions";
 
 // P2-02 (§1g.3; acceptance §3d 9, 10): the server's hand on the answers to
 // the reader's questions. The model's `question` is never trusted (the
@@ -95,12 +96,18 @@ describe("a report without questions is the report it was (§1g.3)", () => {
 });
 
 describe("the server's hand on forYourQuestions (§1g.3)", () => {
-  it("writes the request's own question by index over the model's, and drops entries beyond the request's count", () => {
+  // Re-aimed 2026-12-14 (safe question matching): this used a paraphrase that
+  // shares no word with its question, and an empty copy, and expected both
+  // kept by position. Position no longer places an entry whose copy matches
+  // nothing, so the copies here are the model's small changes to the
+  // question; the assertions it was about — the request's own text is kept,
+  // entries past the request's count are dropped — are unchanged.
+  it("writes the request's own question over the model's copy, and drops entries beyond the request's count", () => {
     const report = sanitizePaperReport(
       {
         forYourQuestions: [
-          { question: "the model's paraphrase", verdict: "answered", answers: [{ text: "Yes.", evidence: SENT.results, sectionId: "s3" }], readNext: [] },
-          { question: "", verdict: "partly", answers: [], readNext: [] },
+          { question: "  does CRACKING rise with the charge rate  ", verdict: "answered", answers: [{ text: "Yes.", evidence: SENT.results, sectionId: "s3" }], readNext: [] },
+          { question: "How many cells were cycled", verdict: "partly", answers: [], readNext: [] },
           { question: "a question nobody asked", verdict: "answered", answers: [], readNext: [] },
           { question: "and another", verdict: "answered", answers: [], readNext: [] },
         ],
@@ -110,6 +117,7 @@ describe("the server's hand on forYourQuestions (§1g.3)", () => {
 
     expect(report.forYourQuestions?.map((entry) => entry.question)).toEqual(Q.slice(0, 2));
     expect(report.forYourQuestions).toHaveLength(2);
+    expect(report.provenance.droppedClaims).toBe(2);
   });
 
   it("caps: 5 questions, 3 answers of ≤ 360 characters, 4 readNext with why ≤ 160, 8 terms with term ≤ 60 and definition ≤ 160", () => {
@@ -126,7 +134,9 @@ describe("the server's hand on forYourQuestions (§1g.3)", () => {
     };
     const report = sanitizePaperReport(
       {
-        forYourQuestions: Array.from({ length: 7 }, () => entry),
+        // Re-aimed 2026-12-14 (safe question matching): every entry copied back
+        // "q", which matches none of the questions; each now copies back its own.
+        forYourQuestions: Array.from({ length: 7 }, (_, i) => ({ ...entry, question: String(i + 1) })),
         terms: Array.from({ length: 10 }, () => ({ term: long(80), definition: long(200) })),
       },
       { questions: ["1", "2", "3", "4", "5", "6", "7"] },
@@ -218,6 +228,7 @@ describe("verbatim verification of the answers (§1g.3)", () => {
     const { report, dropped } = verify({
       forYourQuestions: [
         {
+          question: Q[0],
           verdict: "answered",
           answers: [
             { text: "It rises.", evidence: SENT.results, sectionId: "s3" },
@@ -249,6 +260,7 @@ describe("verbatim verification of the answers (§1g.3)", () => {
     const { report, dropped } = verify({
       forYourQuestions: [
         {
+          question: Q[0],
           verdict: "answered",
           answers: [
             { text: "Paraphrased.", evidence: "Cracks went up when the cells were charged faster than before.", sectionId: "s3" },
@@ -256,7 +268,7 @@ describe("verbatim verification of the answers (§1g.3)", () => {
           ],
           readNext: [],
         },
-        { verdict: "partly", answers: [{ text: "Kept.", evidence: SENT.methods, sectionId: "s2" }, { text: "Gone.", evidence: "Nothing like this sentence is anywhere in the paper at all, really." }], readNext: [] },
+        { question: Q[1], verdict: "partly", answers: [{ text: "Kept.", evidence: SENT.methods, sectionId: "s2" }, { text: "Gone.", evidence: "Nothing like this sentence is anywhere in the paper at all, really." }], readNext: [] },
       ],
     });
 
@@ -296,7 +308,7 @@ describe("verbatim verification of the answers (§1g.3)", () => {
   it("a not_addressed entry that arrived with answers stays not_addressed: the model said nothing was there, nothing was verified or dropped", () => {
     const { report, dropped } = verify({
       forYourQuestions: [
-        { verdict: "not_addressed", answers: [{ text: "Gone.", evidence: "Nothing like this sentence is anywhere in the paper at all, really." }], readNext: [] },
+        { question: Q[0], verdict: "not_addressed", answers: [{ text: "Gone.", evidence: "Nothing like this sentence is anywhere in the paper at all, really." }], readNext: [] },
       ],
     });
 
@@ -349,8 +361,8 @@ describe("verbatim verification of the answers (§1g.3)", () => {
   it("an answered verdict with no answer at all is not_addressed; a not_addressed verdict carries no answers", () => {
     const { report, dropped } = verify({
       forYourQuestions: [
-        { verdict: "answered", answers: [], readNext: [] },
-        { verdict: "not_addressed", answers: [{ text: "But here.", evidence: SENT.results }], readNext: [] },
+        { question: Q[0], verdict: "answered", answers: [], readNext: [] },
+        { question: Q[1], verdict: "not_addressed", answers: [{ text: "But here.", evidence: SENT.results }], readNext: [] },
       ],
     });
 
@@ -365,6 +377,7 @@ describe("verbatim verification of the answers (§1g.3)", () => {
     const { report, dropped } = verify({
       forYourQuestions: [
         {
+          question: Q[1],
           verdict: "partly",
           answers: [{ text: "Twelve.", evidence: SENT.methods, sectionId: "s2" }],
           readNext: [
@@ -435,12 +448,13 @@ describe("terms (§1g.3)", () => {
   });
 });
 
-// P2-02b (§1g.12): an entry belongs to the question whose text it copied
-// back — normalised (trimmed, case-insensitive, whitespace collapsed), then
-// exact — and only an entry whose text matches no question falls back to its
-// position, when that position is still free; an entry that matches neither
+// P2-02b (§1g.12), made safe 2026-12-14: an entry belongs to the question
+// whose text it copied back — exactly (trimmed, case-insensitive, whitespace
+// collapsed), or closely (most meaningful words shared, and clearly nearer that
+// question than any other). Position places an entry only when the model
+// copied back no text at all and sent one entry per question. Any other entry
 // is dropped and counted. The request's own text is still the one kept.
-describe("answers follow the question's text, position as the fallback (P2-02b)", () => {
+describe("answers follow the question's text; position only when it is the one signal (P2-02b)", () => {
   const entry = (question: string, verdict = "partly") => ({ question, verdict, answers: [], readNext: [] });
 
   it("a skipped middle question: the later entries land on their own questions", () => {
@@ -456,28 +470,32 @@ describe("answers follow the question's text, position as the fallback (P2-02b)"
     expect(report.provenance.droppedClaims).toBe(0);
   });
 
-  it("matches after trimming, case and whitespace — and nothing looser", () => {
+  // Re-aimed 2026-12-14 (safe question matching): this said "and nothing
+  // looser", and dropped the copy without its "?". A copy that differs only in
+  // punctuation now matches its question closely (the same words), so it is
+  // kept under Q[0] instead of being dropped.
+  it("matches exactly after trimming, case and whitespace; a copy without its question mark matches closely", () => {
     const report = sanitizePaperReport(
       { forYourQuestions: [entry("  how MANY   cells were\tcycled? "), entry("Does cracking rise with the charge rate")] },
       { questions: Q },
     );
 
-    // The first matches Q[1] by text; the second (no "?") matches nothing
-    // and falls back to its free position, 1 — taken — so it is dropped.
-    expect(report.forYourQuestions?.map((item) => item.question)).toEqual([Q[1]]);
-    expect(report.provenance.droppedClaims).toBe(1);
+    expect(report.forYourQuestions?.map((item) => item.question)).toEqual([Q[0], Q[1]]);
+    expect(report.provenance.droppedClaims).toBe(0);
   });
 
-  it("an entry with unknown text takes its position when that position is free", () => {
+  // Re-aimed 2026-12-14 (safe question matching): this was the unsafe rule
+  // itself — an entry whose text matched nothing took its free position, so
+  // an answer to some other question would be shown under Q[0]. Such an entry
+  // is now dropped and counted, and Q[0] has no entry.
+  it("an entry with unknown text is dropped and counted, even when its position is free", () => {
     const report = sanitizePaperReport(
       { forYourQuestions: [entry("the model's paraphrase of the first question", "answered"), entry(Q[1])] },
       { questions: Q.slice(0, 2) },
     );
 
-    expect(report.forYourQuestions?.map((item) => [item.question, item.verdict])).toEqual([
-      [Q[0], "answered"],
-      [Q[1], "partly"],
-    ]);
+    expect(report.forYourQuestions?.map((item) => [item.question, item.verdict])).toEqual([[Q[1], "partly"]]);
+    expect(report.provenance.droppedClaims).toBe(1);
   });
 
   it("an entry that matches neither text nor a free position is dropped and counted", () => {
@@ -523,5 +541,169 @@ describe("answers follow the question's text, position as the fallback (P2-02b)"
     expect(report.forYourQuestions?.map((item) => item.verdict)).toEqual(["unverified"]);
     expect(dropped).toBe(1);
     expect(report.provenance.droppedClaims).toBe(2);
+  });
+});
+
+// 2026-12-14 (safe question matching): an answer is shown under a question
+// only on safe evidence. The model may reword or reorder the questions it
+// copies back; when an entry cannot be tied to one question safely it is
+// dropped and counted, and that question shows "The model did not answer this
+// question." (`unansweredQuestions` is what the page uses to decide that).
+// Every case here put an answer under the wrong question before this change.
+describe("an answer is never shown under another question (safe matching)", () => {
+  const entry = (question: string | undefined, verdict = "partly") => ({ ...(question === undefined ? {} : { question }), verdict, answers: [], readNext: [] });
+  const placed = (report: PaperReport) => report.forYourQuestions?.map((item) => [item.question, item.verdict]) ?? [];
+  // Small changes to Q[0..2] that keep most of their meaningful words.
+  const REWORDED = [
+    "Does cracking increase with the charge rate?", // one word changed: 0.75
+    "1. How many cells did they cycle?", // numbered, reordered: the same words
+    "Was the room temperature kept controlled?", // one word added: 0.86
+  ];
+
+  it("reordered and reworded: each entry lands on its own question, not on the question at its position", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(REWORDED[2], "not_addressed"), entry(REWORDED[0], "answered"), entry(REWORDED[1], "partly")] },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([
+      [Q[0], "answered"],
+      [Q[1], "partly"],
+      [Q[2], "not_addressed"],
+    ]);
+    expect(report.provenance.droppedClaims).toBe(0);
+  });
+
+  it("reordered with exact copies: each entry lands on its own question", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(Q[1], "partly"), entry(Q[2], "not_addressed"), entry(Q[0], "answered")] },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([
+      [Q[0], "answered"],
+      [Q[1], "partly"],
+      [Q[2], "not_addressed"],
+    ]);
+  });
+
+  it("a rephrased question: a small change is kept on its question; a rewrite that shares few words is dropped and its question shows as not answered", () => {
+    const report = sanitizePaperReport(
+      {
+        forYourQuestions: [
+          entry(Q[1], "partly"),
+          entry(REWORDED[0], "answered"), // at position 1, which is Q[1]'s
+          entry("Did they hold the lab at a fixed warmth?", "answered"), // Q[2] rewritten: no meaningful word shared
+        ],
+      },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([
+      [Q[0], "answered"],
+      [Q[1], "partly"],
+    ]);
+    expect(report.provenance.droppedClaims).toBe(1);
+    expect(unansweredQuestions(report, Q)).toEqual([Q[2]]);
+  });
+
+  it("a rephrased copy halfway between two asked questions is dropped: it is not clearly nearer either", () => {
+    const near = ["How many cells were cycled at the fast rate?", "How many cells were cycled at the slow rate?"];
+    const halfway = sanitizePaperReport({ forYourQuestions: [entry("How many cells were cycled at each rate?", "answered")] }, { questions: near });
+    expect(placed(halfway)).toEqual([]);
+    expect(halfway.provenance.droppedClaims).toBe(1);
+    expect(unansweredQuestions(halfway, near)).toEqual(near);
+
+    // A copy that keeps the one word telling them apart is clearly nearer one of them.
+    const told = sanitizePaperReport({ forYourQuestions: [entry("How many cells were cycled at the slow charge rate?", "answered")] }, { questions: near });
+    expect(placed(told)).toEqual([[near[1], "answered"]]);
+  });
+
+  it("a missing entry: the model skipped one question and reworded the next past recognition — both show as not answered, neither gets the other's answer", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(Q[0], "answered"), entry("Did they hold the lab at a fixed warmth?", "partly")] },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([[Q[0], "answered"]]);
+    expect(report.provenance.droppedClaims).toBe(1);
+    expect(unansweredQuestions(report, Q)).toEqual([Q[1], Q[2]]);
+  });
+
+  it("a missing entry without copied text: fewer entries than questions, so position cannot say which is which — every entry is dropped", () => {
+    const report = sanitizePaperReport({ forYourQuestions: [entry(undefined, "answered"), entry(undefined, "partly")] }, { questions: Q });
+
+    expect(report).not.toHaveProperty("forYourQuestions");
+    expect(report.provenance.droppedClaims).toBe(2);
+    expect(unansweredQuestions(report, Q)).toEqual(Q);
+  });
+
+  it("an extra entry: a question the model added is dropped and counted, never shown under a free question", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry("What is a quillwort cathode made of?", "answered"), entry(Q[1], "partly")] },
+      { questions: Q.slice(0, 2) },
+    );
+
+    expect(placed(report)).toEqual([[Q[1], "partly"]]);
+    expect(report.provenance.droppedClaims).toBe(1);
+    expect(unansweredQuestions(report, Q.slice(0, 2))).toEqual([Q[0]]);
+  });
+
+  it("no copied text and one entry per question: position is the one signal, and entry i is question i", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(undefined, "answered"), entry("", "partly"), entry("   ", "not_addressed")] },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([
+      [Q[0], "answered"],
+      [Q[1], "partly"],
+      [Q[2], "not_addressed"],
+    ]);
+    expect(report.provenance.droppedClaims).toBe(0);
+  });
+
+  it("one entry per question but some copied text: an entry without text is dropped, since position is no longer the only signal", () => {
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(undefined, "answered"), entry(Q[1], "partly"), entry(undefined, "not_addressed")] },
+      { questions: Q },
+    );
+
+    expect(placed(report)).toEqual([[Q[1], "partly"]]);
+    expect(report.provenance.droppedClaims).toBe(2);
+  });
+
+  it("questions in Chinese: compared by pairs of characters, so a small change matches and a different question does not", () => {
+    const zh = ["裂纹是否随充电速率增加？", "一共循环了多少个电池？"];
+    const report = sanitizePaperReport(
+      {
+        forYourQuestions: [
+          entry("总共循环了多少个电池？", "partly"), // zh[1], one character changed
+          entry("裂纹是否随着充电速率增加？", "answered"), // zh[0], one character added
+          entry("电池的寿命有多长？", "answered"), // a question nobody asked
+        ],
+      },
+      { questions: zh },
+    );
+
+    expect(placed(report)).toEqual([
+      [zh[0], "answered"],
+      [zh[1], "partly"],
+    ]);
+    expect(report.provenance.droppedClaims).toBe(1);
+  });
+
+  it("the same question asked twice: each copy takes the next free one, and a third is dropped", () => {
+    const twice = [Q[0], Q[0]];
+    const report = sanitizePaperReport(
+      { forYourQuestions: [entry(Q[0], "answered"), entry(Q[0], "partly"), entry(Q[0], "not_addressed")] },
+      { questions: twice },
+    );
+
+    expect(placed(report)).toEqual([
+      [Q[0], "answered"],
+      [Q[0], "partly"],
+    ]);
+    expect(report.provenance.droppedClaims).toBe(1);
   });
 });

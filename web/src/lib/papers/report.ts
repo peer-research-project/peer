@@ -547,27 +547,126 @@ function readNextItems(value: unknown): ReadNextItem[] {
   return [...bySection.values()].slice(0, REPORT_CAPS.readNext);
 }
 
-/** A question as two texts are compared: trimmed, whitespace collapsed,
- *  case folded — and then exactly equal, nothing looser (§1g.12). */
+/** A question as two texts are compared exactly: trimmed, whitespace
+ *  collapsed, case folded (§1g.12). */
 function questionText(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ").toLocaleLowerCase() : "";
 }
 
 /**
- * P2-02b (§1g.12): which request question each model entry answers.
+ * The close-match rule for a question the model copied back with small
+ * changes. Two questions are close when their meaningful words overlap by a
+ * Dice score (2 × shared ÷ (words in one + words in the other)) of at least
+ * `min`, AND the asked question that scores best beats every other asked
+ * question (with different text) by at least `margin`.
  *
- * An entry belongs to the question whose text it copied back. Only an entry
- * whose text matches no request question falls back to its position, and
- * only when no entry claimed that position by its text. An entry that
- * matches neither is dropped and counted: a second entry for a question
- * already answered, one past the request's count, one whose position is
- * taken. Every kept entry carries the request's own text, never the
- * model's. An entry with a verdict the schema does not name is dropped
- * uncounted (it fails the schema, not the matching) — except `unverified`,
- * which only the verifier may set and which a model's entry is read as
- * `not_addressed` for (§1g.21 (2)) — and a request question
- * no entry answers has no entry: nothing is said for it rather than a
- * verdict invented.
+ * Why these numbers. Wrong information is worse than missing information
+ * here: an answer shown under the wrong question misleads, a missing one only
+ * shows "The model did not answer this question." So the bar is high.
+ * - `min` 0.7: about seven in ten meaningful words shared. A copy with one
+ *   word swapped in a four-word question scores 0.75 and is kept; two words
+ *   swapped scores 0.5 and is dropped.
+ * - `margin` 0.1: the entry must be clearly nearer one asked question than
+ *   any other — at least about one meaningful word nearer for a typical
+ *   question of five to eight words. Two asked questions that differ by one
+ *   word ("…at the fast rate?" / "…at the slow rate?") are told apart only by
+ *   an entry that copied that word; an entry halfway between them is dropped.
+ */
+const CLOSE_QUESTION = { min: 0.7, margin: 0.1 } as const;
+
+/** English function words: they say how a question is built, not what it asks.
+ *  Wh-words and negations stay — "how many" and "how long", "is" and "is not"
+ *  are different questions. */
+const QUESTION_FILLER = new Set(
+  (
+    "a an the of in on at to for from by with about into onto as and or but if than then so " +
+    "is are was were be been being am do does did done has have had can could will would shall should may might must " +
+    "it its this that these those there their they them he she his her we our us you your i me my any some such"
+  ).split(" "),
+);
+
+/** Scripts written without spaces between words (Chinese, Japanese, Korean):
+ *  compared by pairs of neighbouring characters instead of by words. */
+const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
+const UNSPACED_SCRIPT = new RegExp(`[${UNSPACED}]`, "u");
+/** A run of letters split where it changes between spaced and unspaced scripts ("ai模型" → "ai", "模型"). */
+const SCRIPT_PARTS = new RegExp(`[${UNSPACED}]+|[^${UNSPACED}]+`, "gu");
+
+/** One word's rough stem, so "charge", "charged", "charging" and "charges"
+ *  compare as one word. Crude on purpose: it only has to be the same for both
+ *  sides of a comparison. */
+function questionStem(word: string): string {
+  if (word.length < 4) return word;
+  const stem = word.replace(/(?:ing|ed|es|e|s)$/, "");
+  return stem.length >= 3 ? stem : word;
+}
+
+/** The meaningful words of a question, for the close-match rule. A leading
+ *  "1." or "Q2:" the model may have numbered its copy with is not a word. */
+function questionTokens(value: string): Set<string> {
+  const plain = value
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/^\s*(?:q(?:uestion)?\s*)?\d{1,2}\s*[.):：、-]\s*/u, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ");
+  const words: string[] = [];
+  for (const run of plain.split(" ")) {
+    if (!run) continue;
+    for (const part of run.match(SCRIPT_PARTS) ?? []) {
+      if (UNSPACED_SCRIPT.test(part)) {
+        const chars = [...part];
+        if (chars.length === 1) words.push(part);
+        for (let i = 0; i + 1 < chars.length; i += 1) words.push(chars[i] + chars[i + 1]);
+      } else {
+        words.push(part);
+      }
+    }
+  }
+  const meaningful = words.filter((word) => !QUESTION_FILLER.has(word));
+  // A question made only of function words ("Is it?") keeps them all.
+  return new Set((meaningful.length > 0 ? meaningful : words).map(questionStem));
+}
+
+/** Dice score of two word sets: 1 is the same words, 0 is none shared. */
+function questionCloseness(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared += 1;
+  return (2 * shared) / (a.size + b.size);
+}
+
+/**
+ * Which request question each model entry answers (§1g.12, made safe
+ * 2026-12-14).
+ *
+ * An entry is kept for a question only on safe evidence, in this order:
+ * 1. Its copied-back question is that question's text exactly (trimmed,
+ *    whitespace collapsed, case folded).
+ * 2. Otherwise its copy is close to that question by `CLOSE_QUESTION`:
+ *    enough meaningful words shared, and clearly nearer that question than
+ *    any other asked one. Closer copies are placed first.
+ * 3. Position, and only when it is the one signal there is: the model sent
+ *    exactly as many entries as there are questions and copied back no
+ *    question text in any of them. Then entry i is read as question i, as the
+ *    prompt asked ("in the same order").
+ *
+ * There is no other fallback. Before this, an entry whose text matched no
+ * question took its array position whenever that position was free, so a
+ * model that reworded one question and reordered the rest put one question's
+ * answer under another — wrong information, which the page ranks worse than
+ * none. Now such an entry is dropped and counted, and its question shows the
+ * honest "The model did not answer this question." line.
+ *
+ * Also dropped and counted: a second entry for a question already answered,
+ * and an entry whose copy matches no question (one the model added, or one
+ * reworded beyond the rule). Two asked questions with the same text share
+ * one match key, and each takes the next entry for it. Every kept entry
+ * carries the request's own text, never the model's. An entry with a verdict
+ * the schema does not name is dropped uncounted (it fails the schema, not the
+ * matching) — except `unverified`, which only the verifier may set and which
+ * a model's entry is read as `not_addressed` for (§1g.21 (2)) — and a request
+ * question no entry answers has no entry: nothing is said for it rather than
+ * a verdict invented.
  */
 function questionAnswers(
   value: unknown,
@@ -575,28 +674,63 @@ function questionAnswers(
 ): { entries: QuestionAnswers[]; unmatched: number } {
   if (!Array.isArray(value)) return { entries: [], unmatched: 0 };
   const asked = questions.slice(0, REPORT_CAPS.questions);
-  const byText = new Map<string, number>();
-  asked.forEach((question, i) => {
-    const key = questionText(question);
-    if (key && !byText.has(key)) byText.set(key, i);
-  });
+  const keys = asked.map(questionText);
+  const tokens = asked.map(questionTokens);
+  /** The asked indices that share a key, in order: the slots one match may fill. */
+  const slotsFor = (index: number) => asked.flatMap((_, i) => (keys[i] === keys[index] ? [i] : []));
 
-  const slots: (Record<string, unknown> | undefined)[] = new Array(asked.length).fill(undefined);
-  const byPosition: { position: number; item: Record<string, unknown> }[] = [];
+  const exact: { item: Record<string, unknown>; slots: number[] }[] = [];
+  const close: { item: Record<string, unknown>; slots: number[]; score: number; order: number }[] = [];
+  const unechoed: { position: number; item: Record<string, unknown> }[] = [];
   let unmatched = 0;
   value.forEach((item, position) => {
     // A model-sent `unverified` is kept as an entry and read as `not_addressed`
     // below: it is a verdict the schema never offers, not a reason to lose the entry.
     if (!isRecord(item) || !(VERDICTS.includes(item.verdict as QuestionVerdict) || item.verdict === "unverified")) return;
-    const index = byText.get(questionText(item.question));
-    if (index === undefined) byPosition.push({ position, item });
-    else if (slots[index]) unmatched += 1;
-    else slots[index] = item;
+    const echo = questionText(item.question);
+    if (!echo) {
+      unechoed.push({ position, item });
+      return;
+    }
+    const same = keys.indexOf(echo);
+    if (same >= 0) {
+      exact.push({ item, slots: slotsFor(same) });
+      return;
+    }
+    const echoTokens = questionTokens(echo);
+    const scores = tokens.map((questionWords) => questionCloseness(echoTokens, questionWords));
+    let best = -1;
+    scores.forEach((score, i) => {
+      if (keys[i] && (best < 0 || score > scores[best])) best = i;
+    });
+    const runnerUp = Math.max(0, ...scores.filter((_, i) => keys[i] && keys[i] !== keys[best]));
+    // The 1e-9 keeps a score exactly on a bar (0.8 − 0.7) from losing to floating-point rounding.
+    if (best >= 0 && scores[best] >= CLOSE_QUESTION.min - 1e-9 && scores[best] - runnerUp >= CLOSE_QUESTION.margin - 1e-9) {
+      close.push({ item, slots: slotsFor(best), score: scores[best], order: position });
+    } else {
+      unmatched += 1;
+    }
   });
-  // Text first, for every entry; only then the positions left free.
-  for (const { position, item } of byPosition) {
-    if (position < asked.length && !slots[position]) slots[position] = item;
-    else unmatched += 1;
+
+  const slots: (Record<string, unknown> | undefined)[] = new Array(asked.length).fill(undefined);
+  const place = (item: Record<string, unknown>, candidates: number[]) => {
+    const free = candidates.find((i) => !slots[i]);
+    if (free === undefined) unmatched += 1;
+    else slots[free] = item;
+  };
+  // Exact copies first, in the model's order; then close copies, closest first.
+  for (const { item, slots: candidates } of exact) place(item, candidates);
+  close.sort((a, b) => b.score - a.score || a.order - b.order);
+  for (const { item, slots: candidates } of close) place(item, candidates);
+  // Position is the only signal when the model copied back no question text
+  // anywhere and sent one entry per question: entry i is question i, as the
+  // prompt asked. With any text copied back, or a different count, an entry
+  // without text cannot be placed safely, so it is dropped.
+  const noEchoAnywhere = value.every((item) => !isRecord(item) || !questionText(item.question));
+  if (noEchoAnywhere && value.length === asked.length) {
+    for (const { position, item } of unechoed) slots[position] = item;
+  } else {
+    unmatched += unechoed.length;
   }
 
   const entries: QuestionAnswers[] = [];
