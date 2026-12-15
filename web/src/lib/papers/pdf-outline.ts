@@ -1397,6 +1397,8 @@ export interface BodyStyle {
   /** The keys (`lineKey`) of the numbered lines that are not headings: an entry of a reference list, a
    *  number that goes back. Present only when there is one. */
   notHeadings?: ReadonlySet<string>;
+  /** Round 7 (C-7a, ruling 29): the `lineKey`s of the lines that open with a manuscript's line number; a heading among them is read without it. */
+  gutter?: ReadonlySet<string>;
 }
 
 /** A size is the body's when it holds at least this share of the heaviest size's characters... */
@@ -1432,7 +1434,8 @@ export function bodyStyle(lines: PdfLine[]): BodyStyle {
   const body = { size, font };
   const out = numberedOut(lines, body);
   for (const key of quotedOut(lines, body)) out.add(key);
-  return out.size > 0 ? { ...body, notHeadings: out } : body;
+  const gutter = new Set([...gutterLinesOf(lines)].map(lineKey));
+  return { ...body, ...(out.size > 0 ? { notHeadings: out } : {}), ...(gutter.size > 0 ? { gutter } : {}) };
 }
 
 /** A quoted run has at least this many words, and its first `QUOTE_MATCH_WORDS` stand in the page's own prose. */
@@ -2781,6 +2784,9 @@ function continuesInBodyFace(line: PdfLine, under: PdfLine | undefined): boolean
   return !!under && under.page === line.page && under.font !== line.font && Math.abs(under.size - line.size) <= HEADING_WRAP_SIZE && line.y > under.y && line.y - under.y <= line.size * HEADING_WRAP_LEADING;
 }
 
+/** Round 7 (C-7a, ruling 29): a patent claim cites the claim it depends on: "of claim 1", "according to claim 3", "in any one of claims 1 to 4". */
+const CLAIM_CITATION = /\b(?:of|in|to|by|with|from)\s+(?:any\s+(?:one\s+)?of\s+)?claims?\s+\d+/;
+
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
 function candidateOf(line: PdfLine, body: { size: number; font: string }): string | null {
   const text = line.text.trim();
@@ -2796,6 +2802,9 @@ function candidateOf(line: PdfLine, body: { size: number; font: string }): strin
   // Round 5 (C-5b, A4 N4, ruling 24): a list of people ("Kisuk Kang, Ying Shirley Meng, ... Gerbrand Ceder*") is an author line.
   if (isAuthorList(text)) return null;
   const numbered = sectionNumberOf(text);
+  // Round 7 (C-7a, ruling 29): a numbered line that cites another claim ("3. The electrode material of claim 1, wherein ...") is a patent's
+  // claim, never a section.
+  if (numbered && CLAIM_CITATION.test(text)) return null;
   // A sentence that happens to be short is still a sentence.
   if (/[.;,]$/.test(text) && !numbered) return null;
   // An unnumbered line that ends on a hyphen is a line the page broke
@@ -2925,6 +2934,75 @@ function opensParagraph(lines: PdfLine[], index: number, pitch: number, body: { 
   return MID_LINE_SENTENCE_END.test(below.text);
 }
 
+/** Round 7 (C-7a, ruling 29): a manuscript's line numbers run in a gutter, one per line, down the page: this many lines in a row are a gutter. */
+const GUTTER_RUN_MIN = 5;
+const LINE_NUMBER_LEAD = /^(\d{1,4})(?:\s+\S|\s*$)/;
+
+/**
+ * Round 7 (C-7a, ruling 29, A5 D4): the lines that open with a manuscript's line number ("120 The depressed semicircle in the ...").
+ * A review copy numbers every line of the page, so five or more lines in a row on one page whose leading numbers count up by one
+ * are a gutter: their number is the line's, never a section's. A sub-heading in its own face among them is a gutter line too: its heading
+ * is its words without the number (`withoutGutter`).
+ */
+function gutterLinesOf(lines: PdfLine[]): Set<PdfLine> {
+  const out = new Set<PdfLine>();
+  let run: PdfLine[] = [];
+  let last = -1;
+  const close = () => {
+    if (run.length >= GUTTER_RUN_MIN) for (const line of run) out.add(line);
+    run = [];
+    last = -1;
+  };
+  for (const line of lines) {
+    const m = LINE_NUMBER_LEAD.exec(line.text.trim());
+    if (!m || line.block) {
+      close();
+      continue;
+    }
+    const n = Number(m[1]);
+    if (run.length > 0 && (line.page !== run[run.length - 1].page || n !== last + 1)) close();
+    run.push(line);
+    last = n;
+  }
+  close();
+  return out;
+}
+
+/** Round 7 (C-7a, ruling 29): a list item's own text runs on for at least this many characters on its first line. */
+const LIST_ITEM_FIRST_LINE = 45;
+/** ...and the lines under it are at least this many characters long. */
+const LIST_ITEM_RUN_LINE = 25;
+
+/**
+ * Round 7 (C-7a, ruling 29, A5 D4): whether the numbered line `lines[index]` is the first line of a numbered list item ("1. AM enables
+ * the production of complex-shaped porous" / "architectures with a precise control ..."), not a heading, though its face is not the
+ * body's. A heading's face is its own: when the two lines under it are set in the same face and size as the line itself
+ * (and that face is not the body's: the item is set apart by its face only), the face is the paragraph's, not a heading's. In a paper
+ * whose headings are set apart already, a line in the body's own face is judged the same way. The line is long (`LIST_ITEM_FIRST_LINE`), does not end a sentence,
+ * has a plain number (no point inside it: a sub-section's "2.1" stays), and the two lines under it stand in its column,
+ * at the leading, each at least `LIST_ITEM_RUN_LINE` characters, and are not set larger than the body.
+ */
+function opensListItem(lines: PdfLine[], index: number, pitch: number, body: { size: number; font: string }, headingsAreSetApart: boolean): boolean {
+  const line = lines[index];
+  const text = line.text.trim();
+  const number = sectionNumberOf(text);
+  if (!number || number[1].includes(".") || text.length < LIST_ITEM_FIRST_LINE || endsSentence(text)) return false;
+  // A line in the body's own face is a list item only in a paper whose headings are set apart (`headingsAreSetApart`): in a plain paper (a test's
+  // fixture) a long numbered line is as likely a heading, and `opensParagraph` rules on it.
+  if (line.size >= body.size * HEADING_SIZE_RATIO || (line.font === body.font && !headingsAreSetApart)) return false;
+  let above = line;
+  for (const below of [lines[index + 1], lines[index + 2]]) {
+    if (!below || below.page !== line.page || below.block || below.text.trim().length < LIST_ITEM_RUN_LINE) return false;
+    if (below.font !== line.font || Math.abs(below.size - line.size) > HEADING_WRAP_SIZE) return false;
+    // The line under the item's last line of a column may stand at the top of the next column: then it stands higher up, not below.
+    const gap = above.y - below.y;
+    if (gap > 0 && (gap > (pitch > 0 ? pitch : body.size * 1.2) * 1.5 || Math.abs(below.x - above.x) > body.size * SAME_COLUMN_EMS * 2)) return false;
+    if (gap <= 0 && above === line) return false;
+    above = below;
+  }
+  return true;
+}
+
 /**
  * The numbered lines of a paper that are not its headings (P12-49, O3), as `lineKey`s. A numbered line is a
  * heading only when its number **continues the paper's numbering**: it comes after the last section number met
@@ -2951,11 +3029,19 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
   // C P12-74 (R2): where each line stands among the lines, and the pitch they are read at, for `followsOpenProse`.
   const placeOf = new Map(lines.map((line, i) => [line, i] as const));
   const pitch = linePitch(lines);
+  // Round 7 (C-7a, ruling 29): the lines of a manuscript's line-number gutter are not numbered lines: out of the numbering and the headings.
+  const gutter = gutterLinesOf(lines);
   for (const line of lines) {
+    if (gutter.has(line) && !isSetApart(line, body)) {
+      out.add(lineKey(line));
+      continue;
+    }
     if (isFurniture(line, furniture) || margin(line)) continue;
     const head = candidateOf(line, body);
     if (head !== null) heads.push({ line, head });
   }
+  // Round 7 (C-7a): whether the paper sets its headings apart (two or more candidates are larger than the body or in a face of its own).
+  const setApart = heads.filter(({ line }) => isSetApart(line, body)).length >= 2;
   // The paper starts at its first named part (as `buildOutline` reads it); above that is the cover.
   const start = Math.max(0, heads.findIndex(({ head }) => FRONT_MATTER_END.has(canonicalizeHeading(head))));
   let last: number[] = [];
@@ -2965,6 +3051,8 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
   let setFace: string | null = null;
   let inReferences = false;
   for (const { line, head } of heads.slice(start)) {
+    // Round 7 (C-7a): a sub-heading among a gutter's line numbers carries no section number.
+    if (gutter.has(line)) continue;
     const numbered = sectionNumberOf(head);
     if (!numbered) {
       inReferences = REFERENCES_HEADING.test(head.replace(GLYPH_LEAD, "").trim());
@@ -2989,6 +3077,11 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
     // contrast, ..."): the number is the figure's, cut off at the line's end; nor the first line of a numbered
     // paragraph that runs on to a second full line holding a sentence's end.
     if (!apart && line.font === body.font && (followsLabelWord(lines, at, pitch, body, furniture) || opensParagraph(lines, at, pitch, body))) {
+      out.add(lineKey(line));
+      continue;
+    }
+    // Round 7 (C-7a, ruling 29): ...nor the first line of a numbered list item whose face is the one its own lines go on in.
+    if (opensListItem(lines, at, pitch, body, setApart)) {
       out.add(lineKey(line));
       continue;
     }
@@ -3028,7 +3121,13 @@ function numberedOut(lines: PdfLine[], body: { size: number; font: string }): Se
 /** The heading this line is, or nothing. */
 export function headingOf(line: PdfLine, body: BodyStyle): string | null {
   const head = candidateOf(line, body);
-  return head !== null && !body.notHeadings?.has(lineKey(line)) ? head : null;
+  if (head === null || body.notHeadings?.has(lineKey(line))) return null;
+  // Round 7 (C-7a, ruling 29): a sub-heading in a manuscript's line-number gutter is its words, not the line's number ("86 Effect of ...").
+  if (body.gutter?.has(lineKey(line))) {
+    const bare = head.replace(/^\d{1,4}\s+/, "");
+    return bare.length > 0 ? bare : null;
+  }
+  return head;
 }
 
 // ── Line ends: the document's own words decide a hyphen (P9-09, cluster C) ──────
