@@ -3859,7 +3859,15 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
     // tenth of the page's lines or more), not this run's, and taking each of its lines for an indent cut the paragraph into single lines
     // ("gener-" / "ally" two paragraphs, the word left split). Up to ten lines on a page the edge is its minimum (too few to tell an outlier from an edge), as before.
     const runsOnAtItsEdge = (row: PdfLine): boolean =>
-      previous !== null && previous.page === row.page && (startsOf.get(row.page)?.length ?? 0) > 10 && !previous.block && !HEADING_OR_LIST_OPENER.test(row.text.trim()) && (Math.abs(previous.x - row.x) <= 2 || (previous.x > row.x && linesInCurrent === 1));
+      previous !== null &&
+      previous.page === row.page &&
+      (startsOf.get(row.page)?.length ?? 0) > 10 &&
+      !previous.block &&
+      !HEADING_OR_LIST_OPENER.test(row.text.trim()) &&
+      (Math.abs(previous.x - row.x) <= 2 || (previous.x > row.x && linesInCurrent === 1)) &&
+      // ...and the sentence goes on: a hyphen cut the word, or the line above is a full prose line, no sentence ended on it, and this one opens in lower case
+      // (a table row, a list item ("(1)", "(ii1)"), a symbol key or a figure label opens another way and keeps its own paragraph).
+      (HYPHEN_END.test(current) || (previous.text.trim().length >= 30 && !/[.:;?!]["')\]”’]*$/.test(current.trim()) && /^\p{Ll}/u.test(row.text.trim())));
     const breaks =
       previous !== null &&
       !line.continues &&

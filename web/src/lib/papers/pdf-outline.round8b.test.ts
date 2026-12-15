@@ -44,6 +44,28 @@ describe("joinProse: a minority's left edge does not cut a run of lines into one
     expect(paragraphs[0].split(" ").length).toBeGreaterThan(70);
   });
 
+  it("keeps a lead-in, its numbered items, a symbol key and a short label as paragraphs of their own (not glued by the exemption)", () => {
+    const lines = [
+      line("Two kinds of quillwort cell can be told apart by the dye they take up:", 700, 35),
+      line("(1) the first kind takes up the dye within one hour of the dip;", 690, 35),
+      line("(2) the second kind takes it up only after a night in the dark.", 680, 35),
+      line("Rate k in Eq. (2) rate of growth of the first", 670, 35),
+      line("kind of cell in the open stream", 660, 35),
+      line("Size s in Eq. (4) mean width of a cell in the pool", 650, 35),
+      line("Very Very", 640, 35),
+      line("low high", 630, 35),
+      ...BOX.map((t, i) => line(t, 600 - i * 10, 4)),
+    ];
+    expect(joinProse(lines).split("\n\n").slice(0, 6)).toEqual([
+      "Two kinds of quillwort cell can be told apart by the dye they take up:",
+      "(1) the first kind takes up the dye within one hour of the dip;",
+      "(2) the second kind takes it up only after a night in the dark.",
+      "Rate k in Eq. (2) rate of growth of the first kind of cell in the open stream",
+      "Size s in Eq. (4) mean width of a cell in the pool",
+      "Very Very",
+    ]);
+  });
+
   it("still breaks at an indent when the page's edge is the run's own", () => {
     const out = joinProse([
       line("The first paragraph runs for two lines and", 700, 35),
