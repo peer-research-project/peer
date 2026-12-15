@@ -124,3 +124,83 @@ describe("item 3 (A5 D4): a patent's claims", () => {
     expect(got).toContain("3. Claims and limits of the study");
   });
 });
+
+describe("item 4 (A5 D4): the labels of a figure and a table are no headings", () => {
+  const own: Partial<PdfTextItem> = { fontName: "display" };
+  const LABEL = (text: string, gap = 14, x = 100): Row => ({ text, gap, at: { ...own, x } });
+  const doc = (middle: Row[]): PdfPageText[] => [page(1, [BIG("1. Introduction"), ...prose(), ...middle, ...prose(), BIG("2. Methods"), ...prose()])];
+
+  it("does not take an axis title that stands under a row of tick numbers", () => {
+    const got = heads(doc([{ text: "0 200 400 600 800 1000 1200", gap: 40 }, LABEL("Temperature (C)", 16)]));
+    expect(got.filter((x) => /Temperature/.test(x))).toEqual([]);
+    expect(got).toEqual(expect.arrayContaining(["1. Introduction", "2. Methods"]));
+  });
+
+  it("does not take a table's column heads that stand over rows of numbers", () => {
+    const got = heads(doc([
+      LABEL("Atom Position x y", 40),
+      { text: "Li 8a 0.125 0.125 0.125", gap: 16 },
+      { text: "Co 16d 0.500 0.500 0.500", gap: 10 },
+    ]));
+    expect(got.filter((x) => /Atom Position/.test(x))).toEqual([]);
+  });
+
+  it("does not take a plot's one-word label that stands among the figure's own fragments, in a caption's stretch", () => {
+    const got = heads(doc([
+      LABEL("Zinc", 40, 213),
+      { text: "X : o", gap: 22, at: { x: 157 } },
+      { text: "- -40", gap: 30, at: { x: 126 } },
+      { text: "Fig. 20. A relation for the zinc system from this work.", gap: 30, at: { height: 8 } },
+    ]));
+    expect(got).not.toContain("Zinc");
+  });
+
+  it("keeps a real heading whose name is a part's, and one that stands among prose", () => {
+    const got = heads(doc([{ text: "0 200 400 600 800", gap: 40 }, LABEL("Experimental", 16), P("Quillwort films were grown on the cells for the study of them.")]));
+    expect(got).toContain("Experimental");
+    expect(heads(doc([LABEL("Sample preparation", 30)]))).toContain("Sample preparation");
+  });
+
+  it("keeps the last line of a heading that wraps over a row of numbers, and a heading that is followed by a table in the other column", () => {
+    const wrapped = heads([
+      page(1, [
+        BIG("1. Introduction"), ...prose(),
+        { text: "Structural insights into the formation of quillwort", gap: 40, at: { ...own, height: 14 } },
+        { text: "layered oxides", gap: 17, at: { ...own, height: 14 } },
+        { text: "1,2 2 1", gap: 20 },
+        ...prose(),
+      ]),
+    ]);
+    expect(wrapped.some((x) => x.endsWith("layered oxides"))).toBe(true);
+    const column = heads(doc([
+      LABEL("D. Spinel phases", 30),
+      { text: "1 1 0 5.965 5.915 m", gap: 16, at: { x: 330 } },
+      { text: "2 0 0 4.157 4.188 w", gap: 10, at: { x: 330 } },
+    ]));
+    expect(column).toContain("D. Spinel phases");
+  });
+});
+
+describe("item 5 (A5 D4): a table's own label, a running head with authors, a number printed twice", () => {
+  const own: Partial<PdfTextItem> = { fontName: "display" };
+  const LABEL = (text: string): Row => ({ text, gap: 30, at: { ...own } });
+
+  it("does not take a table's label with nothing after it", () => {
+    const got = heads([page(1, [BIG("1. Introduction"), ...prose(), LABEL("Table 3a"), ...prose(), BIG("2. Methods"), ...prose()])]);
+    expect(got.some((x) => /^Table 3a/.test(x))).toBe(false);
+    expect(got).toContain("2. Methods");
+  });
+
+  it("does not take a running head of authors, a slash and a title with a folio at one end", () => {
+    const got = heads([
+      page(1, [BIG("1. Introduction"), ...prose(), LABEL("M.Q. Fenwick et al. / Insertion into quillwort cells 177"), ...prose(), LABEL("1 8 0 M.Q. Fenwick et al. / Insertion into quillwort cells"), ...prose()]),
+    ]);
+    expect(got.filter((x) => /et al\. ?\//.test(x))).toEqual([]);
+  });
+
+  it("reads a number the print sets twice as one number", () => {
+    const got = heads([page(1, [...prose(), BIG("6.2.2. 6.2.2. Diagnosing the loss"), ...prose()])]);
+    expect(got).toContain("6.2.2. Diagnosing the loss");
+    expect(got.some((x) => x.startsWith("6.2.2. 6.2.2."))).toBe(false);
+  });
+});

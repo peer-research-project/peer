@@ -2784,14 +2784,23 @@ function continuesInBodyFace(line: PdfLine, under: PdfLine | undefined): boolean
   return !!under && under.page === line.page && under.font !== line.font && Math.abs(under.size - line.size) <= HEADING_WRAP_SIZE && line.y > under.y && line.y - under.y <= line.size * HEADING_WRAP_LEADING;
 }
 
+/** Round 7 (C-7a): a section number printed twice in a row: "6.2.2. 6.2.2. Diagnosing". */
+const REPEATED_NUMBER = /^(\d+(?:\.\d+)+\.?)\s+\1\s+(?=\S)/;
+/** Round 7 (C-7a, ruling 29): a table's or figure's own label, with nothing after it ("Table 3a", "Fig. 2"): the caption's number, not a heading. */
+const BARE_LABEL = /^(?:fig(?:ure)?s?|table|scheme|chart)\.?\s*\d{1,3}[a-z]?\s*$/i;
+/** Round 7 (C-7a, ruling 29): a journal's running head, "M.M. Thackeray et al. / Lithium insertion into Co3O4 177": the authors, "et al.", a slash and the title,
+ *  with the folio at one end of the line (an OCR may spread its digits, "1 8 0"). A heading holds no "et al. /". */
+const AUTHOR_RUNNING_HEAD = /\bet\s*a[l1I[]\.?\s*\/\s*\p{L}.*(?:\s\d[\d ]{0,5})$|^\d[\d ]{0,5}\s+.*\bet\s*a[l1I[]\.?\s*\/\s*\p{L}/u;
+
 /** Round 7 (C-7a, ruling 29): a patent claim cites the claim it depends on: "of claim 1", "according to claim 3", "in any one of claims 1 to 4". */
 const CLAIM_CITATION = /\b(?:of|in|to|by|with|from)\s+(?:any\s+(?:one\s+)?of\s+)?claims?\s+\d+/;
 
 /** The heading this line would be, judged on the line alone: its shape, its size and its face. */
 function candidateOf(line: PdfLine, body: { size: number; font: string }): string | null {
-  const text = line.text.trim();
+  // Round 7 (C-7a, ruling 29, A5 D6): a number the print sets twice ("6.2.2. 6.2.2. Diagnosing LLI") is one number.
+  const text = line.text.trim().replace(REPEATED_NUMBER, "$1 ");
   if (text.length === 0 || text.length > HEADING_MAX) return null;
-  if (CAPTION.test(text)) return null;
+  if (CAPTION.test(text) || BARE_LABEL.test(text) || AUTHOR_RUNNING_HEAD.test(text)) return null;
   if (isDropCap(line, body)) return null;
   // C P12-74 (R3, B P12-73 M1): a single letter b to h between spaces, or at an end of the line, is a figure's panel
   // label ("a Charge curve  b Discharge curve"): the line is figure text, not a heading.
@@ -4043,6 +4052,26 @@ function isPanelLine(line: PdfLine, body: { size: number }): boolean {
   return !/\p{L}{4,}/u.test(text) || small;
 }
 
+/** Round 7 (C-7a, ruling 29): a number a plot's tick or a table's cell holds ("400", "-0.5", "1.0e3", ":50" the OCR joined to its colon, "10\u207B\u00B2"). */
+const TICK_TOKEN = /^[-\u2212\u2013+:;~]?\(?\d[\d.,:;'~\u2070-\u2079\u207B\u00B2\u00B3\u00B9]*\)?%?$/;
+/** Round 7 (C-7a): how many of the line's words are numbers, out of all its words (a lone mark is no word). */
+function numberCount(line: PdfLine): { numeric: number; words: number } {
+  const words = line.text.trim().split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+  return { numeric: words.filter((word) => TICK_TOKEN.test(word)).length, words: words.length };
+}
+/** Round 7 (C-7a): a plot's row of tick labels: two numbers or more and (nearly) nothing else. */
+function isTickRow(line: PdfLine): boolean {
+  const { numeric, words } = numberCount(line);
+  return !line.block && numeric >= 2 && numeric >= words * 0.7;
+}
+/** Round 7 (C-7a): a row of a table's numbers: three numbers or more. */
+function isNumberRow(line: PdfLine): boolean {
+  return !line.block && numberCount(line).numeric >= 3;
+}
+/** Round 7 (C-7a): a label's most words / characters: "Temperature (\u00B0C)", "TWO THETA", "Zinc". */
+const LABEL_WORDS_MAX = 6;
+const LABEL_CHARS_MAX = 40;
+
 /**
  * The indices into `read` of the lines that are figure text. `skipped` marks the lines the reading leaves
  * out anyway (furniture, margin print, the dated box); a caption and the lines it runs on to (the reading's
@@ -4069,7 +4098,41 @@ function figureTextOf(
     spans.push([first, i]);
   }
   const figure = new Set<number>();
-  if (captions.length === 0) return figure;
+  const near = pitch > 0 ? pitch : body.size * 1.2;
+  /**
+   * Round 7 (C-7a, ruling 29, A5 D4): the short labels a figure and a table print in their own words: an axis title ("TWO THETA",
+   * "Temperature (\u00B0C)", "Cycle Number") under or beside a row of tick numbers, a table's column heads over rows of numbers ("Atom
+   * Position x y"), and, in the stretch of a caption, a plot's one-word label ("Zinc") next to its figure text. Each is a short
+   * unnumbered line that would be a heading but names no part of the paper (`canonicalizeHeading` finds a part's name: "Results", "Methods" stay).
+   */
+  const addLabels = (stretch: ReadonlySet<number>) => {
+    for (let i = 0; i < read.length; i++) {
+      const line = read[i];
+      if (skipped[i] || figure.has(i) || taken.has(i) || line.block) continue;
+      const text = line.text.trim();
+      if (text.length > LABEL_CHARS_MAX || text.split(/\s+/).length > LABEL_WORDS_MAX || sectionNumberOf(text) !== null) continue;
+      if (candidateOf(line, body) === null || canonicalizeHeading(text) !== "body") continue;
+      // The last line of a heading that wraps ("layered oxides" under the title's two lines, over the authors' numbers) is the heading's.
+      const above = read[i - 1];
+      if (above && !skipped[i - 1] && candidateOf(above, body) !== null && wrapsHeading(above, line, text)) continue;
+      // A neighbour counts when it stands over the label's own span (a column's tick row, a table's rows), not in the other column.
+      const beside = (j: number, reachBy: number, over = true): PdfLine | null => {
+        const other = read[j];
+        if (!other || skipped[j] || taken.has(j) || other.page !== line.page || Math.abs(other.y - line.y) > near * reachBy) return null;
+        return !over || (leftOf(other) < rightOf(line) && leftOf(line) < rightOf(other)) ? other : null;
+      };
+      const ticks = [beside(i - 1, 1.8), beside(i + 1, 1.8)].some((other) => other !== null && isTickRow(other));
+      const first = beside(i + 1, 2.8);
+      const second = first !== null && read[i + 2] && !skipped[i + 2] && read[i + 2].page === line.page && Math.abs(first.y - read[i + 2].y) <= near * 1.8 ? read[i + 2] : null;
+      const columnHead = first !== null && first.y < line.y && second !== null && isNumberRow(first) && isNumberRow(second);
+      const panelNeighbour = stretch.has(i) && [beside(i - 1, 4, false), beside(i + 1, 4, false)].some((other) => other !== null && isPanelLine(other, body));
+      if (ticks || columnHead || panelNeighbour) figure.add(i);
+    }
+  };
+  if (captions.length === 0) {
+    addLabels(new Set());
+    return figure;
+  }
   const reach = body.size * PANEL_REACH;
   // P12-97 (R-A): the stretch of each caption: the lines of its page from its first line up, and from its last line
   // down, that no body line, no other caption and no page break cuts it off from. A figure is taller than the reach
@@ -4111,6 +4174,7 @@ function figureTextOf(
     run.push(i);
   }
   close();
+  addLabels(stretch);
   return figure;
 }
 
