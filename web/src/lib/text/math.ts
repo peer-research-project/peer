@@ -39,6 +39,19 @@ export function parseBlockMarker(paragraph: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * Round 9 (C-9d, ruling 41): is the text between two single dollar signs TeX,
+ * or the stretch between two prices ("US$ 5 ... US$ 9", "$5 and US$")? One
+ * letter or Greek letter, or a TeX mark (a backslash, a caret, an underscore,
+ * a brace), is TeX; a space at either edge never is, since TeX written in
+ * dollars sits tight against them. A bare "=", "+", "-", "*" or "/" counts only
+ * when the body has no space at all: a sentence between two prices has spaces.
+ */
+export function isDollarTex(body: string): boolean {
+  if (body !== body.trim() || body === "") return false;
+  return /^[A-Za-zα-ωΑ-Ω]$/.test(body) || /[\\^_{}]/.test(body) || (/[=+*/-]|[α-ωΑ-Ω]/.test(body) && !/\s/.test(body));
+}
+
 export type MathRun = { kind: "text"; value: string } | { kind: "math"; value: string };
 
 /** A paragraph as its prose and its formulas, in order. Text with no
@@ -52,7 +65,7 @@ export function splitMath(text: string): MathRun[] {
     const tex = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5];
     // Single dollar signs also denote money. Only interpret an unambiguous
     // mathematical expression, and never swallow prose between prices.
-    if (match[5] !== undefined && (tex !== tex.trim() || !(/^[A-Za-zα-ωΑ-Ω]$/.test(tex) || /[\\^_{}=+*/-]|[α-ωΑ-Ω]/.test(tex)))) continue;
+    if (match[5] !== undefined && !isDollarTex(tex)) continue;
     const open = match.index;
     if (open > at) runs.push({ kind: "text", value: text.slice(at, open) });
     // A display marker inside a line — a block that was never lifted out —
