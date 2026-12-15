@@ -1942,6 +1942,10 @@ const BAND_ALPHA_SHARE = 0.75;
 const BAND_RUN_MIN = 7;
 /** A band is at most this many body sizes tall; past it the box is not drawn (a picture of the wrong thing is worse than none). */
 const BAND_MAX = 16;
+/** The top of a row's capitals and brackets stands this share of its size above its baseline... */
+const BOX_ROW_ASCENT = 0.75;
+/** ...and the box stops this share of the stopping prose line's size under that line's baseline (its descenders stay out of reach of its ink). */
+const BOX_STOP_CLEAR = 0.2;
 /** A row of notation beside the equation (a numerator that ends where the equation starts) is in its box within this many points. */
 const BOX_SIDE_REACH = 10;
 
@@ -2117,9 +2121,13 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
     y1 = Math.max(...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
     y0 = Math.min(...kept.map((l) => l.y - l.size * BOX_TIGHT_BELOW));
   }
-  // A prose line above that stands closer to the rows than the room the box's own ink needs (a short line like "and" set in the
-  // gap beside a display, 9 pt above its baseline): the box still holds every row's ink, never a cut of it (round 7: the "(3.9)" row under "and").
-  if (up.stop && !up.neighbour) y1 = Math.max(y1, ...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
+  // A prose line above that stands closer than the room the equation's own rows need (a short line like "and" set in the gap beside
+  // a display, 9 pt above its baseline): the box still reaches the top of those rows' capitals, and no higher than that line's own
+  // baseline, so it never cuts the display and never takes in the sentence (round 7: the "(3.9)" row under "and").
+  if (up.stop && !up.neighbour) {
+    const rowsInk = Math.max(...rows.map((l) => l.y + l.size * BOX_ROW_ASCENT));
+    if (y1 < rowsInk) y1 = Math.min(rowsInk, up.stop.y - up.stop.size * BOX_STOP_CLEAR);
+  }
   if (y1 - y0 > ctx.body.size * BAND_MAX) return null;
   const x0 = Math.min(...kept.map(leftOf));
   const x1 = Math.max(...kept.map(rightOf));

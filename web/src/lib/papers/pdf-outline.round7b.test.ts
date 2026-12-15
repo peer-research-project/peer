@@ -120,7 +120,7 @@ describe("item 2b: a prose line set tight above or below a display does not cut 
     items: [item(text, { y, x: 100, width: 150, fontName: "math" }), item(label, { y, x: 330, width: 22 })],
   });
   it("holds the whole numbered row when a one-word line stands 9 pt above it", () => {
-    // "and" at 700, the numbered row's baseline at 691: the room (700 - 5 = 695) is under the row's ink (691 + 8.5)
+    // "and" at 700, the numbered row's baseline at 691: the room (700 - 5 = 695) is under the row's capitals (691 + 7.5)
     const rows: Placed[] = [
       ...prose(PROSE_A, 760),
       { y: 700, items: [item("and", { y: 700 })] },
@@ -130,7 +130,9 @@ describe("item 2b: a prose line set tight above or below a display does not cut 
     const outline = buildOutline([{ page: 1, items: rows.flatMap((r) => r.items) }, { page: 2, items: [] }]);
     const eq = outline.equations?.[0];
     expect(eq?.number).toBe("(3.9)");
-    expect(eq?.box && eq.box[3]).toBeGreaterThanOrEqual(691 + 8);
+    // the row's capitals reach 691 + 7.5; the box stops just under the baseline of "and" (700 - 2)
+    expect(eq?.box && eq.box[3]).toBeGreaterThanOrEqual(697.9);
+    expect(eq?.box && eq.box[3]).toBeLessThanOrEqual(700);
   });
   it("still holds the whole numbered row when a prose line stands tight under it", () => {
     const rows: Placed[] = [
