@@ -3335,6 +3335,9 @@ function mend(current: string, next: string, vocab: Vocabulary): string {
   const leftToken = wordForm(/[\p{L}\u2010\u2011-]+$/u.exec(left)?.[0] ?? leftWord).replace(/^-+/, "");
   if (vocab.words.has(leftToken + whole) || vocab.compounds.has(leftToken + whole)) return joined;
   if (vocab.compounds.has(`${leftToken}-${whole}`)) return kept;
+  // Round 8 (C-8b): the next token is itself a chain of hyphenated parts ("nanofiltration-electrodialysis-reverse"): its first part is a word of its own, not the tail of the broken one, unless the joined form of the broken word with that first part is a word of the document.
+  const chainHead = /^\p{L}+(?=-\p{L})/u.exec(right)?.[0];
+  if (chainHead !== undefined && !vocab.words.has(leftToken + wordForm(chainHead))) return kept;
   const r = /^\p{L}+/u.exec(whole)?.[0] ?? "";
   if (!vocab.words.has(r) || !vocab.words.has(l)) return joined;
   return CLOSED_PREFIXES.has(l) && !vocab.prefixes.has(l) ? joined : kept;

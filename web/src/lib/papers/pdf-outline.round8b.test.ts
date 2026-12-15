@@ -24,6 +24,16 @@ const rows = (): PdfLine[] => [
   ...Array.from({ length: 4 }, (_, k) => BOX.map((t, i) => line(`${t} ${k}`, 560 - (k * 6 + i) * 10, 4))).flat(),
 ];
 
+describe("joinProse: a hyphen before a chain of hyphenated parts is kept unless the joined word is the document's own (ruling 34)", () => {
+  const two = (a: string, b: string, more: string[] = []) => joinProse([line(a, 700, 35), line(b, 690, 35), ...more.map((t, i) => line(t, 680 - i * 10, 35))]);
+  it("keeps the hyphen of a suspended chain", () => {
+    expect(two("The quillwort was sorted by ultrafiltration-", "nanofiltration-electrodialysis-reverse steps in turn.")).toBe("The quillwort was sorted by ultrafiltration-nanofiltration-electrodialysis-reverse steps in turn.");
+  });
+  it("still joins a broken word whose whole form the document holds", () => {
+    expect(two("The quillwort showed a dis-", "tribution-dependent growth rate.", ["A distribution of cells was found."])).toContain("a distribution-dependent growth");
+  });
+});
+
 describe("joinProse: a minority's left edge does not cut a run of lines into one-line paragraphs (ruling 34)", () => {
   it("keeps the run whole and joins the word broken at a line's end", () => {
     const paragraphs = joinProse(rows()).split("\n\n");
