@@ -2743,6 +2743,12 @@ const QUOTED_KEY = /['"][\w .-]+['"]\s*:/;
  */
 /** E2 / 1-B2-06: a small-caps heading is set at no less than this share of the body's size. */
 const SMALL_CAPS_HEADING_RATIO = 0.75;
+/**
+ * Round 9 (C-9a, ruling 38): a part name set alone in capitals ("INTRODUCTION" in 7 pt over a 9.6 pt body, 0.73 of it) is a heading down to this
+ * share of the body's size. Only the names a paper's parts carry, whole: any other capitals row keeps `SMALL_CAPS_HEADING_RATIO`.
+ */
+const SMALL_CAPS_PART_RATIO = 0.65;
+const SMALL_CAPS_PART_NAME = /^(?:ABSTRACT|INTRODUCTION|EXPERIMENTAL|RESULTS|DISCUSSION|RESULTS AND DISCUSSION|CONCLUSIONS?|REFERENCES)$/;
 /** ... and has at least this many letters. */
 const SMALL_CAPS_MIN_LETTERS = 6;
 /** ... and stands this many leadings from the line above and the line below (on its page). */
@@ -2758,9 +2764,12 @@ const SMALL_CAPS_ALONE = 1.3;
  * rules took it already). Returns the heading's text or null. `before` and `after` are the lines either side of it in
  * reading order.
  */
-function smallCapsHeadingOf(line: PdfLine, before: PdfLine | undefined, after: PdfLine | undefined, body: { size: number }, pitch: number): string | null {
+function smallCapsHeadingOf(line: PdfLine, before: PdfLine | undefined, after: PdfLine | undefined, body: { size: number }, pitch: number, partsOnly = false): string | null {
   const text = line.text.trim().replace(/\s+/g, " ");
-  if (text.length > HEADING_MAX || pitch <= 0 || line.size < body.size * SMALL_CAPS_HEADING_RATIO) return null;
+  // Round 9 (C-9a): a born-digital paper reads only a part name this way; the scan's wider reading stays the scan's.
+  if (partsOnly && !SMALL_CAPS_PART_NAME.test(text)) return null;
+  const floor = SMALL_CAPS_PART_NAME.test(text) ? SMALL_CAPS_PART_RATIO : SMALL_CAPS_HEADING_RATIO;
+  if (text.length > HEADING_MAX || pitch <= 0 || line.size < body.size * floor) return null;
   if (/\p{Ll}/u.test(text) || !/^\p{Lu}/u.test(text) || /[.,;:!?]$/.test(text)) return null;
   const letters = (text.match(/\p{L}/gu) ?? []).length;
   if (letters < SMALL_CAPS_MIN_LETTERS || letters < text.replace(/\s/g, "").length * 0.8) return null;
@@ -4551,9 +4560,9 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
   // A first page opens with names, affiliations and a preprint stamp — set
   // in their own sizes, so every one of them reads as a heading. The paper
   // starts at its first named part; anything above that is the cover.
-  const scanPitch = scan ? linePitch(drawn) : 0;
+  const scanPitch = linePitch(drawn);
   const firstNamed = lines.findIndex((line, i) => {
-    const head = headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, lines[i - 1], lines[i + 1], body, scanPitch) : null);
+    const head = headingOf(line, body) ?? smallCapsHeadingOf(line, lines[i - 1], lines[i + 1], body, scanPitch, !scan);
     return head !== null && FRONT_MATTER_END.has(canonicalizeHeading(head));
   });
   const marginPrint = marginPrintOf(lines, body, furniture, scan);
@@ -4733,7 +4742,7 @@ export function buildOutline(rawPages: PdfPageText[], priorIn?: Gutter | null): 
     // H-5 (round 4): a scan's paragraph that opens with a printed run-in title.
     const wrappedRunIn = scan && !skipped[i + 1] && !figureText.has(i + 1) ? wrappedRunInOf(line, read[i + 1]) : null;
     const runIn = scan ? (runInTitleOf(line.text) ?? wrappedRunIn) : null;
-    let next = runIn?.title ?? headingOf(line, body) ?? (scan ? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch) : null);
+    let next = runIn?.title ?? headingOf(line, body) ?? smallCapsHeadingOf(line, read[i - 1], read[i + 1], body, pitch, !scan);
     // Round 8 (C-8c, ruling 35): the references heading by its words, where its size and face say nothing.
     const bare = next === null && runIn === null ? bareReferencesHeadingOf(read, i, (j) => skipped[j] || figureText.has(j)) : null;
     if (bare !== null) next = bare;
