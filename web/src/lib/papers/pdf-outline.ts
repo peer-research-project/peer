@@ -1943,12 +1943,17 @@ const LATIN_ONLY = /^\p{Script=Latin}+$/u;
 const LEAD_WORDS = new Set(["and", "or", "where", "with", "if", "then", "when", "here", "thus", "hence", "but", "so", "as", "whence", "while"]);
 const ORPHAN_LABEL = /^\(\s*(?:\d{1,3}\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)$/;
 
+/** A math font's own brackets and plus read as the Icelandic letters eth, thorn and capital thorn: "(2π)" arrives as "ð2 πÞ", and
+ *  "tð" is t( . A token holding one is notation, never a word of a sentence (round 7, Ungurean 25: three such tokens made the
+ *  display's first row "prose", and the band stopped under it). */
+const MATH_FONT_LETTER = /[\u00f0\u00de\u00fe]/;
+
 /** The words of a row: three letters or more, Latin, lower case after the first letter, and not a function name ("kT", "hixi" are not words of a sentence only by count). */
 function wordsOf(text: string): string[] {
   return text
     .split(/\s+/)
     .map((token) => token.replace(/^[([{"'\u201c\u2018]+|[)\]}.,;:!?"'\u201d\u2019]+$/gu, ""))
-    .filter((token) => LATIN_WORD.test(token) && LATIN_ONLY.test(token) && !MATH_FUNCTIONS.has(token.toLowerCase()));
+    .filter((token) => LATIN_WORD.test(token) && LATIN_ONLY.test(token) && !MATH_FUNCTIONS.has(token.toLowerCase()) && !MATH_FONT_LETTER.test(token));
 }
 
 /** The ink edges of a row (`x` itself is the row's first run, a blank one included). */
