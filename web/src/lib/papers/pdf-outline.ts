@@ -4062,7 +4062,19 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
     // at the edge the rest of the paragraph keeps) and opens nothing: the page's left edge is then a minority's (a box or a column at another origin, a
     // tenth of the page's lines or more), not this run's, and taking each of its lines for an indent cut the paragraph into single lines
     // ("gener-" / "ally" two paragraphs, the word left split). Up to ten lines on a page the edge is its minimum (too few to tell an outlier from an edge), as before.
-    const runsOnAtItsEdge = (row: PdfLine): boolean =>
+    // Round 9 (C-9b, ruling 39): the second line of a table cell. The row above has a table's gap in it (a symbol, then its definition far right of it), and this line
+    // stands under that last cell, a table gap right of the row's own left edge, in lower case, with no cell of its own (no table gap in it): it goes on from the row above, whatever the left edge says.
+    const hangsUnderCell = (row: PdfLine): boolean =>
+      previous !== null &&
+      previous.page === row.page &&
+      !previous.block &&
+      previous.tail !== undefined &&
+      previous.tail.gap >= previous.size * TABLE_GAP_EMS &&
+      !STRAY_INDEX.test(previous.tail.text.trim()) &&
+      (row.tail === undefined || row.tail.gap < row.size * TABLE_GAP_EMS) &&
+      row.x >= previous.x + previous.size * TABLE_GAP_EMS &&
+      Math.abs(previous.size - row.size) <= 0.5 &&
+      /^\p{Ll}/u.test(row.text.trim());    const runsOnAtItsEdge = (row: PdfLine): boolean =>
       previous !== null &&
       previous.page === row.page &&
       (startsOf.get(row.page)?.length ?? 0) > 10 &&
@@ -4071,11 +4083,14 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       // set in the same size (a footnote's smaller print under a prose line is another block), and an indented first line stands an indent's width (two ems) right of the lines under it, not a column away
       Math.abs(previous.size - row.size) <= 0.5 &&
       (Math.abs(previous.x - row.x) <= 2 || (previous.x > row.x && previous.x - row.x <= row.size * 2.5 && linesInCurrent === 1)) &&
-      // Round 9: ...and not in print smaller than the run's own prose (a table's or a figure's text at an origin of its own is no body text; a pull quote set larger is still prose)
-      (bodySize === 0 || row.size >= bodySize * (1 - JOIN_BODY_SIZE_SLACK)) &&
-      // ...and the sentence goes on: a hyphen cut the word, or the line above is a full prose line, no sentence ended on it, and this one opens in lower case
-      // (a table row, a list item ("(1)", "(ii1)"), a symbol key or a figure label opens another way and keeps its own paragraph).
-      (HYPHEN_END.test(current) || (previous.text.trim().length >= 30 && !/[.:;?!]["')\]”’]*$/.test(current.trim()) && /^\p{Ll}/u.test(row.text.trim())));
+      // ...and the sentence goes on: a hyphen cut the word (whatever the print's size: a reference list's or a Methods paragraph's small print still has its words cut at a line's end),
+      // or the line above is a full prose line, no sentence ended on it, and this one opens in lower case (a table row, a list item ("(1)", "(ii1)"), a symbol key or a figure label opens another way and keeps its own paragraph).
+      (HYPHEN_END.test(current) ||
+        // Round 9: that second reading holds only in print as large as the run's own prose (a table's or a figure's text at an origin of its own is no body text; a pull quote set larger is still prose)
+        ((bodySize === 0 || row.size >= bodySize * (1 - JOIN_BODY_SIZE_SLACK)) &&
+          previous.text.trim().length >= 30 &&
+          !/[.:;?!]["')\]”’]*$/.test(current.trim()) &&
+          /^\p{Ll}/u.test(row.text.trim())));
     // Round 9 (C-9b, ruling 39): a line that is not one run of prose with the line above it, whatever the left edge says. A bare fragment (a charge or an
     // index set on a row of its own: "+ +", "o 3") belongs to the sentence around it, whatever its size or gaps say, so no rule below applies to one.
     let setApart = false;
@@ -4084,16 +4099,18 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       const shortAbove = measure > 0 && previous.reach !== undefined && previous.reach < measure * SHORT_LINE_SHARE;
       // a lead-in set smaller than the prose under it (small capitals, "NICKEL OXIDE (NiO) is commonly used as the cathode material" / "for molten carbonate…"): prose that goes on in lower case
       const smallLeadIn = linesInCurrent === 1 && sizeOfLine(previous) < sizeOfLine(line) && proseLike(previous.text) && !SENTENCE_END.test(previous.text.trim()) && /^\p{Ll}/u.test(line.text.trim());
-      // the far-off last run of a row is a table's cell, not a subscript left standing at the line's end ("ads"),
+      // the far-off last run of a row is a table's cell, not a subscript left standing at the line's end ("ads").
       const cellGap = (row: PdfLine): boolean => row.tail !== undefined && row.tail.gap >= row.size * TABLE_GAP_EMS && !STRAY_INDEX.test(row.tail.text.trim());
+      const wordCut = HYPHEN_END.test(current) && /^\p{Ll}/u.test(line.text.trim());
       setApart =
         // another size, for the characters and for the tallest run alike (a table's cells under a prose line, a footnote); a drop cap's row is tall for another reason, and a fragment the fold set inside a sentence is small for its own
         (plain && !smallLeadIn && sizesApart(previous.size, line.size) && sizesApart(sizeOfLine(previous), sizeOfLine(line))) ||
         // a short row whose tallest run stands out (a formula's capital letters over its small subscripts) is an equation row, whatever size most of its characters are
         (plain && shortAbove && sizesApart(previous.size, line.size)) ||
         // a row with a table's gap in it, above (a cell, an equation and its number) or as this line: nothing carries on from it, and nothing carries on into it
-        cellGap(previous) ||
-        cellGap(line) ||
+        // (a word cut at the line's end and finished in lower case at the next line's start is one prose word, however wide the gap in either row: a justified line, an inline formula)
+        (!wordCut && !hangsUnderCell(line) && cellGap(previous)) ||
+        (!wordCut && cellGap(line)) ||
         // a name set in capitals, above or below
         ALL_CAPS_ROW.test(previous.text.trim()) ||
         ALL_CAPS_ROW.test(line.text.trim()) ||
@@ -4107,9 +4124,10 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       !line.continues &&
       (setApart ||
         (bigGap && !floatGap) ||
-        (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6 && !runsOnAtItsEdge(line)) ||
+        (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6 && !runsOnAtItsEdge(line) && !hangsUnderCell(line)) ||
         previous?.block === true ||
-        (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));    if (breaks && current.trim()) {
+        (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));
+    if (breaks && current.trim()) {
       paragraphs.push(current.trim());
       current = "";
       linesInCurrent = 0;

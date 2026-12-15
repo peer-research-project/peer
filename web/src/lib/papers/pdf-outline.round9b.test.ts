@@ -137,6 +137,40 @@ describe("joinProse: narrowings after the four-paper check (ruling 39)", () => {
   });
 });
 
+describe("joinProse: a cut word is one prose word whatever gap the rows have (ruling 39)", () => {
+  it("heals a hyphen cut across a row with a wide gap in it (a justified line, an inline formula)", () => {
+    const rows = [
+      ...body(),
+      line("is defined by an equilibrium constant and a very long inde-", FLOOR - 14, 72),
+      line("pendent quantity measured in the same way as before", FLOOR - 28, 72, { tail: { text: "kC", gap: 60 } }),
+    ];
+    expect(joinProse(rows).split("\n\n")).toHaveLength(1);
+  });
+  it("still cuts a table row with the same gap when no word was cut", () => {
+    const rows = [
+      ...body(),
+      line("a row of the table with its cells far apart here", FLOOR - 14, 72, { tail: { text: "42", gap: 150 } }),
+      line("another row of the table with cells far apart too", FLOOR - 28, 72),
+    ];
+    expect(joinProse(rows).split("\n\n").length).toBeGreaterThan(1);
+  });
+});
+
+describe("joinProse: the second line of a table cell goes on from its row (ruling 39)", () => {
+  const rows = (second: Partial<PdfLine>, text = "of N atoms and the plain faces"): PdfLine[] => [
+    ...body(),
+    line("xi boundary extension of a cluster", FLOOR - 14, 42, { reach: 200, tail: { text: "boundary extension of a cluster", gap: 40 } }),
+    line(text, FLOOR - 26, 117, { reach: 200, ...second }),
+  ];
+  it("joins a lower-case line standing a table gap right of a row that has a cell gap in it", () => {
+    expect(joinProse(rows({}), { bodySize: 12 })).toContain("cluster of N atoms");
+  });
+  it("keeps a capital-opening line, or one with a cell gap of its own, as its own row", () => {
+    expect(joinProse(rows({}, "Next symbol in the table of terms"), { bodySize: 12 })).not.toContain("cluster Next");
+    expect(joinProse(rows({ tail: { text: "cm", gap: 60 } }), { bodySize: 12 })).not.toContain("cluster of N atoms");
+  });
+});
+
 describe("joinProse: smaller print at an origin of its own is not one paragraph of cells (ruling 39)", () => {
   const page = (): PdfLine[] => [
     ...Array.from({ length: 12 }, (_, i) => line(`the quillwort cells of the first kind were counted at hour ${i + 1} of it`, 700 - i * 10, 26, { size: 8, reach: 250 })),
@@ -150,6 +184,14 @@ describe("joinProse: smaller print at an origin of its own is not one paragraph 
       line("ent sizes and shapes can look different,", 548, 40, { size: 10.5, reach: 210 }),
     ];
     expect(joinProse(quote)).toContain("different sizes and shapes");
+  });
+  it("still heals a word cut at the end of a small-print line (a reference list, a Methods paragraph), whatever the body size", () => {
+    const small = [
+      ...Array.from({ length: 12 }, (_, i) => line(`the quillwort cells of the first kind were counted at hour ${i + 1} of it`, 700 - i * 10, 26, { size: 8, reach: 250 })),
+      line("samples of quillwort cells having differ-", 560, 40, { size: 6.4, reach: 210 }),
+      line("ent sizes and shapes can look different,", 551, 40, { size: 6.4, reach: 210 }),
+    ];
+    expect(joinProse(small, { bodySize: 8 })).toContain("different sizes and shapes");
   });
   it("does not take the cell's second row for a continuation of the first", () => {
     const paragraphs = joinProse(page()).split("\n\n");
