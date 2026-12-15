@@ -4880,7 +4880,13 @@ export const REFERENCE_ENTRIES_MAX = 600;
 export const REFERENCE_ENTRY_CHARS = 900;
 
 /** A reference number as the print gives it: "[12]", "(12)", "12." or "12)", or the bare number ("12 Smith", "12Smith": a superscript). */
-const MARKER = /\[\s*(\d{1,3})\s*\]|\((\d{1,3})\)|(?<![\d.,/–-])(\d{1,3})(?:\s*[.)]\s*|\s+|(?=\p{Lu}))(?=["“(\[]?\p{Lu}|["“])/gu;
+const MARKER = new RegExp(
+  String.raw`\[\s*(\d{1,3})\s*\]|\((\d{1,3})\)|(?<![\d.,/\u2013])(\d{1,3})(?:\s*[.)]\s*|\s+|(?=\p{Lu}|https?:))` +
+    // What follows the number: a capital ("12 Smith"), a quote or bracket, and (round 8, C-8c) a name's particle ("11. de Leon"), a
+    // lone small letter the OCR gave a capital's place ("3. d. Barton"), a lettered part ("6 (a) Kumar") or an address ("12http://...").
+    String.raw`(?=["\u201C(\[]?\p{Lu}|["\u201C]|(?:de|van|von|der|den|la|le|del|di|da|ter|dos)\s+\p{Lu}|\p{Ll}\.\s+\p{Lu}|\(\p{Ll}\)|https?:)`,
+  "gu",
+);
 /** What ends an entry the next marker may follow on the same line. */
 const ENTRY_END = /[.;)\]"”’']$/;
 /** A line that reads as the opening of an author-year entry: "Surname, A." / "Surname A." / "Surname, Given". */
@@ -4893,27 +4899,72 @@ const AUTHOR_START = /^\p{Lu}[\p{L}'’-]+(?:\s+(?:de|van|von|der|den|la|le|del|
  * the count, and this refuses it twice over. A marker may skip one or two numbers only at a line's start.
  */
 function numberedStartsOf(text: string, lineStarts: ReadonlySet<number>): { at: number; end: number }[] {
+  type Candidate = { at: number; end: number; n: number | null; digits?: ReadonlySet<string> };
+  const candidates: Candidate[] = [];
+  for (const m of text.matchAll(MARKER)) candidates.push({ at: m.index ?? 0, end: (m.index ?? 0) + m[0].length, n: Number(m[1] ?? m[2] ?? m[3]) });
+  // Round 8 (C-8c, ruling 35): a number the text layer misread ("1°" for 10, "lb" for 16, "I I" for 11, "[S]" for [8], "[141" for [14]).
+  // It is a marker only as the very next number of the count, so a misread that spells no such number is not one.
+  const taken = new Set(candidates.map((c) => c.at));
+  for (const m of text.matchAll(OCR_MARKER)) {
+    const at = m.index ?? 0;
+    if (taken.has(at)) continue;
+    const digits = m[1] !== undefined ? new Set([m[1]]) : ocrDigits(m[2] ?? m[3] ?? "");
+    if (digits.size > 0) candidates.push({ at, end: at + m[0].length, n: null, digits });
+  }
+  candidates.sort((a, b) => a.at - b.at || b.end - a.end);
   const found: { at: number; end: number }[] = [];
   let last = 0;
   let lastAt = -1;
-  for (const m of text.matchAll(MARKER)) {
-    const n = Number(m[1] ?? m[2] ?? m[3]);
-    const at = m.index ?? 0;
+  for (const candidate of candidates) {
+    const at = candidate.at;
+    if (at < lastAt + 1 && found.length > 0) continue;
     const atLine = lineStarts.has(at);
+    const afterEntry = at === 0 || ENTRY_END.test(text.slice(0, at).trimEnd());
+    let n = candidate.n;
+    if (n === null) {
+      // A misread marker only where an entry begins, and only as the next number.
+      if (!(atLine || afterEntry) || !candidate.digits?.has(String(last + 1))) continue;
+      n = last + 1;
+    }
     // The first marker is 1, or 2 or 3 when the print's own "[1]" was misread by the text layer ("[l]").
     if (found.length === 0 ? n > 3 : atLine ? n < last + 1 || n > last + 3 : n !== last + 1) continue;
     if (found.length > 0) {
       if (at - lastAt < 20) continue;
-      if (!atLine && !ENTRY_END.test(text.slice(0, at).trimEnd())) continue;
-    } else if (at > 0 && !atLine && !ENTRY_END.test(text.slice(0, at).trimEnd())) {
+      if (!atLine && !afterEntry) continue;
+    } else if (at > 0 && !atLine && !afterEntry) {
       continue;
     }
-    found.push({ at, end: at + m[0].length });
+    found.push({ at, end: candidate.end });
     last = n;
     lastAt = at;
   }
   return found;
 }
+
+/** What an OCR reads in the place of a digit: "l", "I", "|" for 1; "O", "o", the degree sign for 0; "S" for 5 or 8; "B" for 8; "b" for 6. */
+const OCR_DIGIT: Readonly<Record<string, string>> = { l: "1", I: "1", "|": "1", O: "0", o: "0", "\u00B0": "0", S: "58", s: "5", B: "8", b: "6" };
+
+/** The numbers a token of misread digits can spell ("1\u00B0" = 10, "lb" = 16, "I I" = 11); empty when no character of it is a misread. */
+function ocrDigits(token: string): Set<string> {
+  const chars = [...token.replace(/\s+/g, "")];
+  let spellings: string[] = [""];
+  let misread = false;
+  for (const char of chars) {
+    const options = /\d/.test(char) ? char : OCR_DIGIT[char];
+    if (options === undefined) return new Set();
+    if (!/\d/.test(char)) misread = true;
+    spellings = spellings.flatMap((spelling) => [...options].map((digit) => spelling + digit));
+  }
+  return misread ? new Set(spellings) : new Set();
+}
+
+/**
+ * Round 8 (C-8c): a marker the text layer misread. A closing bracket read as a "1", "l", "I" or "|" ("[141 R. Hoppe" is [14]; group 1
+ * holds the number); a bracketed token of look-alikes ("[S]", group 2); or, unbracketed, a short token that holds a digit or a lower-case
+ * look-alike or is two I/l strokes ("1° F. R. Duke", "lb J. Goret", "I I Eichkorn": group 3) with an author's name after it. A lone
+ * capital ("S. C. Kolluru") is an initial, never a marker. `numberedStartsOf` takes one only as the next number of the count.
+ */
+const OCR_MARKER = /\[\s*(\d{1,3})[1lI|]\s+(?=\p{Lu})|\[\s*([0-9lI|OoSsBb\u00B0]{1,3})\s*\]\s+(?=\p{Lu})|(?<![\p{L}\d])((?:[0-9]{1,2}[lI|Oo\u00B0Ssb]|[lI|Oo\u00B0Ssb][0-9lI|Oo\u00B0Ssb]|[0-9][0-9lI|Oo\u00B0Ssb]{1,2}|I I|l l))\s+(?=\p{Lu}\p{Ll}*,|\p{Lu}\.\s)/gu;
 
 /** The left edges the columns of a page's list start from: the left-most x with a share of the lines, and a second one
  *  a column's width to its right. An entry's hanging indent sits a few points right of an edge, never a column away. */
@@ -4950,6 +5001,64 @@ function withoutSmallPrintTail(rows: readonly PdfLine[]): PdfLine[] {
   let end = rows.length;
   while (end > 3 && Math.abs(rows[end - 1].size - modal) > 0.9) end -= 1;
   return rows.slice(0, end);
+}
+
+/** A last numbered entry longer than this may hold entries the print did not number. */
+const UNNUMBERED_TAIL_MIN = 450;
+
+/**
+ * Round 8 (C-8c, ruling 35): the rows of a numbered list's last entry, which go on into an author-year run the print did not number
+ * ("26. Radovici O, ... (1974) ..." then "Survila A, ... (2017) ..." with no numbers after it). Split when two or more rows or more
+ * open like an entry (author names, the row above ended an entry, a year in the row or the next), all at one left edge and that
+ * edge left of the rows that carry on (a hanging indent). Returns the entries (the first keeps its number), or null.
+ */
+function unnumberedRunOf(rows: readonly PdfLine[], words: Vocabulary): string[] | null {
+  const opens = rows.map((row, i) => {
+    if (i === 0) return false;
+    const text = row.text.trim();
+    const years = PRINT_YEAR.test(text) || (rows[i + 1] !== undefined && PRINT_YEAR.test(rows[i + 1].text));
+    return AUTHOR_START.test(text) && /[.\d)\]]$/.test(rows[i - 1].text.trim()) && years;
+  });
+  const starters = rows.filter((_, i) => opens[i]);
+  if (starters.length < 2) return null;
+  const edge = starters[0].x;
+  if (starters.some((row) => Math.abs(row.x - edge) > 1.5)) return null;
+  const others = rows.filter((_, i) => !opens[i] && i > 0).map((row) => row.x).sort((a, b) => a - b);
+  if (others.length === 0 || others[Math.floor(others.length / 2)] < edge + 3) return null;
+  const entries: string[] = [];
+  let current = "";
+  rows.forEach((row, i) => {
+    if (opens[i] && current !== "") {
+      entries.push(current);
+      current = "";
+    }
+    const text = row.text.trim();
+    current = current === "" ? text : joinLines(current, text, words);
+  });
+  if (current !== "") entries.push(current);
+  return entries;
+}
+
+/**
+ * Round 8 (C-8c, ruling 35): a manuscript's line numbers inside the list ("482 (1) Goodenough ...", "483 2010, 22, ..."): nearly every
+ * row opens with a whole number, the numbers count up by one from row to row, and the first is past the list's own numbering
+ * (a list's counts start at 1; line numbers run on from the pages before). Taken off every row that carries the number it should.
+ */
+function withoutLineNumbers(rows: PdfLine[]): PdfLine[] {
+  const lead = rows.map((row) => /^(\d{1,4})\s+(?=\S)/.exec(row.text.trim())?.[1]);
+  const numbered = lead.filter((n): n is string => n !== undefined);
+  if (rows.length < 6 || numbered.length < rows.length * 0.8 || Number(numbered[0]) <= 10) return rows;
+  let steps = 0;
+  let ups = 0;
+  for (let i = 1; i < lead.length; i++) {
+    const a = lead[i - 1];
+    const b = lead[i];
+    if (a === undefined || b === undefined) continue;
+    steps += 1;
+    if (Number(b) === Number(a) + 1) ups += 1;
+  }
+  if (steps === 0 || ups < steps * 0.9) return rows;
+  return rows.map((row, i) => (lead[i] === undefined ? row : { ...row, text: row.text.trim().replace(/^\d{1,4}\s+/, "") }));
 }
 
 /** What no reference entry opens with: the journal's history box, an author's address block, a chapter's label (a book's lists run on, chapter after chapter). */
@@ -5039,16 +5148,18 @@ function finishEntries(entries: readonly string[]): string[] {
 export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary, strict = false): string[] {
   const printed = lines.filter((line) => /\p{L}|\d/u.test(line.text));
   if (printed.length === 0) return [];
-  const rows = withoutSmallPrintTail(untilNotReference(printed));
+  const rows = withoutLineNumbers(withoutSmallPrintTail(untilNotReference(printed)));
   if (strict && !looksLikeOneList(rows)) return [];
   const words = vocab ?? vocabularyOf(rows);
 
   const lineStarts = new Set<number>();
+  const rowStarts: number[] = [];
   let all = "";
   for (const row of rows) {
     const text = row.text.trim();
     all = all === "" ? text : joinLines(all, text, words);
     lineStarts.add(Math.max(0, all.length - text.length));
+    rowStarts.push(Math.max(0, all.length - text.length));
   }
   const marks = numberedStartsOf(all, lineStarts);
   if (marks.length >= 3) {
@@ -5057,6 +5168,13 @@ export function referenceEntriesOf(lines: readonly PdfLine[], vocab?: Vocabulary
       const rest = all.slice(mark.end, marks[i + 1]?.at ?? all.length).trim();
       return `${label} ${rest}`;
     });
+    // Round 8 (C-8c): a numbered list whose last entry runs on into entries the print did not number (an author-year run).
+    const last = numbered[numbered.length - 1];
+    if (last.length > UNNUMBERED_TAIL_MIN) {
+      const from = rowStarts.findLastIndex((start) => start <= marks[marks.length - 1].at);
+      const run = unnumberedRunOf(rows.slice(Math.max(0, from)), words);
+      if (run !== null) numbered.splice(numbered.length - 1, 1, ...run);
+    }
     // What stands before the first counted marker is an entry whose own number the text layer misread ("[l]"), when it is one.
     const prefix = all.slice(0, marks[0].at).trim();
     if ((!strict || OPENS_ENTRY.test(prefix)) && prefix.replace(/[^\p{L}]/gu, "").length >= 20) numbered.unshift(prefix);
