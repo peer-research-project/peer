@@ -66,6 +66,23 @@ describe("joinProse: a minority's left edge does not cut a run of lines into one
     ]);
   });
 
+  it("keeps a smaller-print footnote line, and a line a column away, apart from the prose line above it", () => {
+    const page = (noteSize: number, noteX: number): string[] =>
+      joinProse([
+        ...BOX.map((t, i) => line(t, 800 - i * 10, 4)),
+        ...BOX.map((t, i) => line(t, 730 - i * 10, 4)),
+        line("the second kind had not yet moved into the open water, and the number of", 590, 300),
+        line("can be found under the address printed in the note at the foot of the page.", 580, noteX, { size: noteSize }),
+        line("cells in each sample was then written down on the sheet for that day.", 570, 300),
+      ]).split("\n\n");
+    // the note is smaller print than the prose: its own paragraph
+    expect(page(8, 70).some((p) => p.includes("the number of can be found"))).toBe(false);
+    // smaller print only a few points left of the prose line (no column away): the size alone keeps it apart
+    expect(page(8, 290).some((p) => p.includes("the number of can be found"))).toBe(false);
+    // same print but a column to the left of the prose line above it: still its own paragraph
+    expect(page(10, 70).some((p) => p.includes("the number of can be found"))).toBe(false);
+  });
+
   it("still breaks at an indent when the page's edge is the run's own", () => {
     const out = joinProse([
       line("The first paragraph runs for two lines and", 700, 35),
