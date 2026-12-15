@@ -2738,6 +2738,13 @@ function readsAsFragment(line: PdfLine, text: string, before: PdfLine | undefine
 const RUN_IN_TITLE = /^(\p{Lu}[\p{L} '\u2019~\]-]{2,59}?)\.\s*(?:-{2,3}|[\u2013\u2014]-?)\s*(.*)$/u;
 
 /**
+ * Round 8 (C-8a, ruling 34): a run-in title whose stop and dash run the OCR read as a run of dots and tildes ("... and initiation time, . ~ . ~"), with
+ * commas inside the title and nothing after the run: a capitalised title of up to 90 letters, a comma or not, then three or more lone dots and tildes
+ * to the end of the line. `runInTitleOf` still refuses a digit, a finite verb, a caption and more than ten words.
+ */
+const RUN_IN_GARBLED = /^(\p{Lu}[\p{L} '\u2019~\],-]{2,89}?),?\s+((?:[.~]\s*){3,})$/u;
+
+/**
  * H-5 (round 4), scans only: a paragraph that opens with its own printed title and a dash run
  * ("Model of dendrite initiation.--The model proposed is ...", a journal's run-in subheading). The title (3 to 60 letters,
  * opens with a capital, 10 words or fewer, no digit, no finite verb: not a sentence) is the heading; the rest of the line is
@@ -2745,11 +2752,14 @@ const RUN_IN_TITLE = /^(\p{Lu}[\p{L} '\u2019~\]-]{2,59}?)\.\s*(?:-{2,3}|[\u2013\
  * A title that opens with "(ii)" or a lowercase letter is not taken.
  */
 function runInTitleOf(text: string): { title: string; rest: string } | null {
-  const m = RUN_IN_TITLE.exec(text.trim().replace(/\s+/g, " "));
-  if (!m) return null;
-  const title = m[1].trim();
+  const flat = text.trim().replace(/\s+/g, " ");
+  const m = RUN_IN_TITLE.exec(flat);
+  const garbled = m ? null : RUN_IN_GARBLED.exec(flat);
+  if (!m && !garbled) return null;
+  const title = (m ?? garbled!)[1].trim();
+  // A run of dots and tildes is the dash run, not the paragraph's first words.
   if (title.length < 3 || title.split(" ").length > 10 || FINITE_VERB.test(title) || CAPTION.test(title)) return null;
-  return { title, rest: m[2] };
+  return { title, rest: m ? m[2] : "" };
 }
 
 /** Round 6 (C-6b, ruling 27): a run-in title that wraps: a capitalised title of up to 120 letters (an OCR slash inside a word allowed), a stop and the dash run. */
