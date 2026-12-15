@@ -103,8 +103,9 @@ describe("joinProse: the document's body size, when the caller knows it, sets wh
   it("does not take a section made mostly of one table for body text", () => {
     const page = (): PdfLine[] => [
       ...Array.from({ length: 3 }, (_, i) => line(`the first kind of cell was counted at hour ${i + 1} in the long study`, 720 - i * 10, 26, { size: 8, reach: 250 })),
-      ...Array.from({ length: 12 }, (_, i) => line(`cell ${i} of the first kind counted at hour ${i + 1} in the long study`, 650 - i * 7, 38, { size: 6.4, reach: 220 })),
+      ...Array.from({ length: 12 }, (_, i) => line(`cell ${i} of the first kind counted at hour ${i + 1} in the long study`, 650 - i * 7, 38, { size: 6.4, reach: 100 })),
     ];
+    // Round 10 (ruling 44): the table's rows are short (a cell's width), not a column's measure: full lines of small print are prose, short rows of it are not.
     const own = joinProse(page()).split("\n\n").length;
     const known = joinProse(page(), { bodySize: 8 }).split("\n\n").length;
     expect(known).toBeGreaterThan(own);

@@ -4033,6 +4033,8 @@ function continuesAcrossPage(current: string, next: string): boolean {
   const before = current.trim();
   return (!PAGE_END.test(before) || ABBREVIATION_END.test(before)) && !HEADING_OR_LIST_OPENER.test(next.trim());
 }
+/** A run of one or two characters (a figure's axis letter) is no unfinished sentence for a float to interrupt. */
+const BARE_LABEL_CHARS = 2;
 /** A gap this many line pitches high is a float's, not a paragraph's (a real paragraph gap is 1.5-2). */
 const FLOAT_GAP_PITCHES = 3;
 
@@ -4047,6 +4049,20 @@ const sizesApart = (a: number, b: number): boolean => Math.max(a, b) > Math.min(
 const TABLE_GAP_EMS = 3;
 /** A gutter between two columns read as one row: more than this many ems before the last run. Under it is a word space. */
 const GUTTER_EMS = 1.2;
+/** Round 10 (C-10b, ruling 44): a line that reaches this share of the full measure (the measure of its own size) or more is a full line of prose (a justified line of a Methods paragraph, a patent's claim), not a table's row or a label. */
+const FULL_LINE_SHARE = 0.8;
+/** ...measured against the lines of its own column (same page, same left edge to within this many points, same size) when this many of them stand in the run. */
+const COLUMN_EDGE_STEP = 8;
+/** A justified or formula-carrying line of prose has a gap of at most this many ems before its last run; a table's cells stand further apart. */
+const PROSE_GAP_EMS = 8;
+/** A column of prose reaches at least this share of the run's widest measure. */
+const COLUMN_OF_MEASURE_SHARE = 0.5;
+/** Two columns' cells read as one row: a word cut at the end of a cell ("post- Pristine"), with a capital after it. Prose has no such word inside a line. */
+const MID_LINE_CELL_CUT = /\p{Ll}{2,}- \p{Lu}/u;
+/** A row that reaches less than this share of its column's measure, set smaller than the line under it by this much, is a raised fragment of the prose around it. */
+const RAISED_FRAGMENT_SHARE = 0.5;
+const RAISED_FRAGMENT_SIZE = 0.9;
+const COLUMN_MEASURE_MIN_LINES = 6;
 /** A line that reaches less than this share of the full measure is a paragraph's last line or a short label. */
 const SHORT_LINE_SHARE = 0.7;
 /** A gap of more than this many line pitches under a short line starts something new when a capital opens the line. */
@@ -4060,6 +4076,10 @@ const proseLike = (text: string): boolean => {
 };
 /** A row of fewer characters than this is a fragment of notation (a charge, an index), not a line the rules about sizes, gaps and names apply to. */
 const JOIN_FRAGMENT_CHARS = 8;
+/** A row of charges and indices alone ("3 þ /4 þ", "2+ 2+ + +"): digits, spaces and signs (the PDF's own plus sign may come out as "þ"), at most seven characters that are not spaces, and a sign among them. */
+const CHARGE_ROW = /^(?=(?:\s*\S){1,7}\s*$)(?=.*[þ+\u2212])[\d\s/þ+\u2212-]+$/u;
+/** An equation's number at the margin: "(11)", "[3]". */
+const EQUATION_NUMBER = /^[([]\d{1,3}[a-z]?[)\]]$/;
 /** The exemption of a left edge that is not the page's (round 8) is for lines set in the body's size or larger: a line more than this share smaller is a table's or a figure's. */
 const JOIN_BODY_SIZE_SLACK = 0.15;
 /** A row that is all capitals, a part's or a section's name ("ASSOCIATED CONTENT"): two to eight words of capitals only (no digit, no bracket, no stop), eight letters or more.
@@ -4128,6 +4148,22 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
   if (bodySize === 0) for (const [s, n] of sizeCounts) if (n > bodyCount) [bodySize, bodyCount] = [s, n];
   reaches.sort((a, b) => a - b);
   const measure = reaches.length >= 8 ? reaches[Math.floor(reaches.length * 0.9)] : 0;
+  // Round 10 (C-10b, ruling 44): the same, for the lines of one column and one size (small print stands in a column of its own, narrower than the page's
+  // measure; a column beside a wide table is narrower than the table). A column is a page and a left edge (to the nearest few points).
+  const columnKey = (l: PdfLine): string => `${l.page}|${Math.round(l.x / COLUMN_EDGE_STEP)}|${Math.round(l.size * 2) / 2}`;
+  const reachesByColumn = new Map<string, number[]>();
+  for (const l of lines) {
+    if (l.block || l.reach === undefined || l.reach <= 0) continue;
+    const key = columnKey(l);
+    const known = reachesByColumn.get(key);
+    if (known) known.push(l.reach);
+    else reachesByColumn.set(key, [l.reach]);
+  }
+  for (const known of reachesByColumn.values()) known.sort((a, b) => a - b);
+  const measureOfColumn = (l: PdfLine): number => {
+    const known = reachesByColumn.get(columnKey(l));
+    return known && known.length >= COLUMN_MEASURE_MIN_LINES ? known[Math.floor(known.length * 0.9)] : measure;
+  };
 
   for (const line of lines) {
     if (line.block) {
@@ -4145,14 +4181,22 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
     // figure, a table, a box), not a paragraph, while the sentence above it is unfinished and the line
     // below goes on. P10-42 (X-A9): it goes on whatever it opens with (a capital too), unless it opens a
     // heading or a list item.
+    // Round 10 (ruling 44): ...unless what stands above is a figure's lone letter (an axis label: one or two characters, the first row of its run), which no sentence of the prose is waiting on (an axis letter: "z", "J").
     const floatGap =
-      bigGap && gap > pitch * FLOAT_GAP_PITCHES && current.trim() !== "" && !SENTENCE_END.test(current.trim()) && !HEADING_OR_LIST_OPENER.test(line.text.trim());
+      bigGap && gap > pitch * FLOAT_GAP_PITCHES && current.trim() !== "" && !(linesInCurrent === 1 && current.trim().length <= BARE_LABEL_CHARS) && !SENTENCE_END.test(current.trim()) && !HEADING_OR_LIST_OPENER.test(line.text.trim());
     // Round 8 (C-8b, ruling 34): a line is no indent when it stands where the line above it stands (or, right under a paragraph's own indented first line,
     // at the edge the rest of the paragraph keeps) and opens nothing: the page's left edge is then a minority's (a box or a column at another origin, a
     // tenth of the page's lines or more), not this run's, and taking each of its lines for an indent cut the paragraph into single lines
     // ("gener-" / "ally" two paragraphs, the word left split). Up to ten lines on a page the edge is its minimum (too few to tell an outlier from an edge), as before.
     // Round 9 (C-9b, ruling 39): the second line of a table cell. The row above has a table's gap in it (a symbol, then its definition far right of it), and this line
     // stands under that last cell, a table gap right of the row's own left edge, in lower case, with no cell of its own (no table gap in it): it goes on from the row above, whatever the left edge says.
+    const fullAbove =
+      previous !== null &&
+      previous.reach !== undefined &&
+      measureOfColumn(previous) > 0 &&
+      previous.reach >= measureOfColumn(previous) * FULL_LINE_SHARE &&
+      // ...and a good part of the page's own measure: a table whose rows are all short is no column of prose
+      previous.reach >= measure * COLUMN_OF_MEASURE_SHARE;
     const hangsUnderCell = (row: PdfLine): boolean =>
       previous !== null &&
       previous.page === row.page &&
@@ -4160,6 +4204,8 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       previous.tail !== undefined &&
       previous.tail.gap >= previous.size * TABLE_GAP_EMS &&
       !STRAY_INDEX.test(previous.tail.text.trim()) &&
+      // Round 10: a row that ends in an equation's number is an equation row, not a table's cell
+      !EQUATION_NUMBER.test(previous.tail.text.trim()) &&
       (row.tail === undefined || row.tail.gap < row.size * TABLE_GAP_EMS) &&
       row.x >= previous.x + previous.size * TABLE_GAP_EMS &&
       Math.abs(previous.size - row.size) <= 0.5 &&
@@ -4176,14 +4222,19 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       // or the line above is a full prose line, no sentence ended on it, and this one opens in lower case (a table row, a list item ("(1)", "(ii1)"), a symbol key or a figure label opens another way and keeps its own paragraph).
       (HYPHEN_END.test(current) ||
         // Round 9: that second reading holds only in print as large as the run's own prose (a table's or a figure's text at an origin of its own is no body text; a pull quote set larger is still prose)
-        ((bodySize === 0 || row.size >= bodySize * (1 - JOIN_BODY_SIZE_SLACK)) &&
+        // Round 10 (ruling 44): ...or the line above is a full line of the run's own measure (small print is prose too: Methods, a patent, a reference list; a table's or a figure's rows seldom fill the measure)
+        ((bodySize === 0 || row.size >= bodySize * (1 - JOIN_BODY_SIZE_SLACK) || (fullAbove && !MID_LINE_CELL_CUT.test(previous.text))) &&
           previous.text.trim().length >= 30 &&
           !/[.:;?!]["')\]”’]*$/.test(current.trim()) &&
           /^\p{Ll}/u.test(row.text.trim())));
     // Round 9 (C-9b, ruling 39): a line that is not one run of prose with the line above it, whatever the left edge says. A bare fragment (a charge or an
     // index set on a row of its own: "+ +", "o 3") belongs to the sentence around it, whatever its size or gaps say, so no rule below applies to one.
     let setApart = false;
-    if (previous !== null && samePage && !previous.block && previous.text.trim().length >= JOIN_FRAGMENT_CHARS && line.text.trim().length >= JOIN_FRAGMENT_CHARS) {
+    const apart: Record<string, boolean> = {};
+    // Round 10 (ruling 44): a row of a few characters ("+ +", "o 3", "3 þ /4 þ") is a fragment of notation, unless it carries an equation's number far right of it ("1 (11)": the stacked fraction's numerator and its number), which is an equation row.
+    const isFragment = (row: PdfLine): boolean =>
+      (row.text.trim().length < JOIN_FRAGMENT_CHARS || CHARGE_ROW.test(row.text.trim())) && !(row.tail !== undefined && row.tail.gap >= row.size * TABLE_GAP_EMS && EQUATION_NUMBER.test(row.tail.text.trim()));
+    if (previous !== null && samePage && !previous.block && !isFragment(previous) && !isFragment(line)) {
       const plain = !previous.cap && !line.cap && !(previous as FlowLine).continues;
       const shortAbove = measure > 0 && previous.reach !== undefined && previous.reach < measure * SHORT_LINE_SHARE;
       // a lead-in set smaller than the prose under it (small capitals, "NICKEL OXIDE (NiO) is commonly used as the cathode material" / "for molten carbonate…"): prose that goes on in lower case
@@ -4191,22 +4242,21 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
       // the far-off last run of a row is a table's cell, not a subscript left standing at the line's end ("ads").
       const cellGap = (row: PdfLine): boolean => row.tail !== undefined && row.tail.gap >= row.size * TABLE_GAP_EMS && !STRAY_INDEX.test(row.tail.text.trim());
       const wordCut = HYPHEN_END.test(current) && /^\p{Ll}/u.test(line.text.trim());
-      setApart =
-        // another size, for the characters and for the tallest run alike (a table's cells under a prose line, a footnote); a drop cap's row is tall for another reason, and a fragment the fold set inside a sentence is small for its own
-        (plain && !smallLeadIn && sizesApart(previous.size, line.size) && sizesApart(sizeOfLine(previous), sizeOfLine(line))) ||
-        // a short row whose tallest run stands out (a formula's capital letters over its small subscripts) is an equation row, whatever size most of its characters are
-        (plain && shortAbove && sizesApart(previous.size, line.size)) ||
-        // a row with a table's gap in it, above (a cell, an equation and its number) or as this line: nothing carries on from it, and nothing carries on into it
-        // (a word cut at the line's end and finished in lower case at the next line's start is one prose word, however wide the gap in either row: a justified line, an inline formula)
-        (!wordCut && !hangsUnderCell(line) && cellGap(previous)) ||
-        (!wordCut && cellGap(line)) ||
-        // a name set in capitals, above or below
-        ALL_CAPS_ROW.test(previous.text.trim()) ||
-        ALL_CAPS_ROW.test(line.text.trim()) ||
-        // a short line (a label, a paragraph's last line) with more than a line's gap under it, and a capital opening the next
-        (shortAbove && pitch > 0 && gap > pitch * SHORT_LINE_GAP_PITCHES && /^\p{Lu}/u.test(line.text.trim()) && !HYPHEN_END.test(current)) ||
-        // a cut word whose second half would come from the next column: the row has a gutter in it and a broken word of the other column
-        (HYPHEN_END.test(current) && line.tail !== undefined && line.tail.gap >= line.size * GUTTER_EMS && MID_LINE_BROKEN_WORD.test(line.text));
+      // Round 10 (C-10b, ruling 44): prose that runs on. A full line of the run's measure, no sentence ended on it, the next an ordinary line pitch below it and opening in lower case (a Latin letter: a Greek one is a symbol's key): the line is prose
+      // whatever sits beside it (another column's word, a justified line's wide gap, a formula's smaller or taller run), so the rules about sizes and gaps do not cut it.
+      // ...or the row above is a raised fragment of that prose (a superscript's citation numbers, a charge: set smaller than this line and far shorter than the column's measure) standing under a line of the paragraph.
+      const raisedFragment =
+        linesInCurrent >= 2 && previous.reach !== undefined && measureOfColumn(line) > 0 && previous.reach < measureOfColumn(line) * RAISED_FRAGMENT_SHARE && previous.size < line.size * RAISED_FRAGMENT_SIZE;
+      const proseRuns = (fullAbove || raisedFragment) && !previous.cap && !line.cap && !SENTENCE_END.test(current.trim()) && gap > 0 && !bigGap && /^[a-z]/.test(line.text.trim());
+      apart.sizeJump = !proseRuns && plain && !smallLeadIn && sizesApart(previous.size, line.size) && sizesApart(sizeOfLine(previous), sizeOfLine(line));
+      apart.tallRun = plain && shortAbove && sizesApart(previous.size, line.size);
+      apart.cellAbove = !(proseRuns && (previous.tail === undefined || previous.tail.gap < previous.size * PROSE_GAP_EMS)) && !wordCut && !hangsUnderCell(line) && cellGap(previous);
+      apart.cellHere = !proseRuns && !wordCut && cellGap(line);
+      apart.capsAbove = ALL_CAPS_ROW.test(previous.text.trim());
+      apart.capsHere = ALL_CAPS_ROW.test(line.text.trim());
+      apart.shortGap = shortAbove && pitch > 0 && gap > pitch * SHORT_LINE_GAP_PITCHES && /^\p{Lu}/u.test(line.text.trim()) && !HYPHEN_END.test(current);
+      apart.gutter = HYPHEN_END.test(current) && line.tail !== undefined && line.tail.gap >= line.size * GUTTER_EMS && MID_LINE_BROKEN_WORD.test(line.text);
+      setApart = Object.values(apart).some(Boolean);
     }
     const breaks =
       previous !== null &&
@@ -4215,6 +4265,15 @@ export function joinProse(lines: readonly FlowLine[], options: JoinOptions = {})
         (bigGap && !floatGap) ||
         (samePage && line.x > (leftOf.get(line.page) ?? 0) + 6 && !runsOnAtItsEdge(line) && !hangsUnderCell(line)) ||
         previous?.block === true ||
+        // Round 10: across a page break too, a table's or a footnote's small print does not run on into body text set in another size (Arif: a table's last cell, then the sentence it interrupted)
+        (previous.page !== line.page &&
+          !previous.block &&
+          !previous.cap &&
+          !line.cap &&
+          previous.text.trim().length >= JOIN_FRAGMENT_CHARS &&
+          line.text.trim().length >= JOIN_FRAGMENT_CHARS &&
+          sizesApart(previous.size, line.size) &&
+          sizesApart(sizeOfLine(previous), sizeOfLine(line))) ||
         (previous.page !== line.page && current.trim() !== "" && !continuesAcrossPage(current, line.text)));
     if (breaks && current.trim()) {
       paragraphs.push(current.trim());
