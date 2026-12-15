@@ -94,3 +94,34 @@ describe("round 9 (ruling 40): a figure's labels are no equation", () => {
     expect(eqsOf(axis)).toHaveLength(0);
   });
 });
+
+describe("round 9 (ruling 40): a display whose main row is a picture", () => {
+  const at = (text: string, y: number, x: number): { y: number; items: PdfTextItem[] } => ({ y, items: [item(text, { y, x, width: text.length * 4.6 })] });
+  const boxesOf = (rows: (top: number) => { y: number; items: PdfTextItem[] }[]) => {
+    const top = 780 - 5 * 12 - 36;
+    const above = PROSE.concat(PROSE).slice(0, 6).map((t, i) => ({ y: 780 - i * 12, items: [item(t, { y: 780 - i * 12 })] }));
+    const shown = rows(top);
+    const below = PROSE.concat(PROSE).slice(0, 6).map((t, i) => ({ y: top - 36 - i * 12, items: [item(t, { y: top - 36 - i * 12 })] }));
+    const page: PdfPageText = { page: 1, items: [...above, ...shown, ...below].flatMap((r) => r.items) };
+    const all = buildOutline([page, { ...page, page: 2 }]).equations ?? [];
+    return all.slice(0, all.length / 2).flatMap((e) => (e.box ? [e.box] : []));
+  };
+
+  it("the box of a fraction and a bracketed label at the margin reaches the left edge of the prose, where the picture of 'E =' stands", () => {
+    const boxes = boxesOf((top) => [at("[3]", top + 4, 400), at("4F", top, 280), at("x0", top - 4, 300)]);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0][0]).toBeLessThanOrEqual(101);
+  });
+
+  it("a fraction with no label keeps the box of its own rows", () => {
+    const boxes = boxesOf((top) => [at("kT", top + 4, 280), at("4F", top, 280), at("x0", top - 4, 300)]);
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(boxes[0][0]).toBeGreaterThan(200);
+  });
+
+  it("a display whose own rows hold the '=' (the text layer has its main row) keeps the box of its rows", () => {
+    const boxes = boxesOf((top) => [at("[3]", top + 4, 400), at("E = 4F", top, 280), at("x0", top - 4, 300)]);
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(boxes[0][0]).toBeGreaterThan(200);
+  });
+});

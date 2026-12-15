@@ -248,6 +248,10 @@ const APPENDIX_NUMBER = /^(?:[A-Z]|[IVX]+)(?:\.\d+)*\.?\s+\S/;
 const PLAIN_HEADING_WORDS = 8;
 /** Round 9 (C-9c): a heading set this many times larger than a reference list found by its words alone is a title, not an entry of the list. */
 const NEW_ARTICLE_SIZE = 1.4;
+/** Round 9 (C-9c): a bare bracketed number at the margin ("[3]"), the label of a display set in a scan. */
+const BRACKET_LABEL = /^\[\s*\d{1,3}\s*[a-z]?\s*\]$/;
+/** Round 9 (C-9c): a display's box goes out to the column's edge by at most this share of the column's width. */
+const BAND_LABEL_REACH = 0.6;
 const PRINT_YEAR = /\b(?:1[5-9]|20)\d\d\b/;
 
 type TailPart = "note" | "argument" | "out" | "appendix" | null;
@@ -2194,8 +2198,14 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
     if (y1 < rowsInk) y1 = Math.min(rowsInk, up.stop.y - up.stop.size * BOX_STOP_CLEAR);
   }
   if (y1 - y0 > ctx.body.size * BAND_MAX) return null;
-  const x0 = Math.min(...kept.map(leftOf));
+  let x0 = Math.min(...kept.map(leftOf));
   const x1 = Math.max(...kept.map(rightOf));
+  // The column's left edge as the prose lines that close the band set it (the column's own measure holds only lines of four words, which a text layer with no spaces never gives).
+  const stopsLeft = Math.min(...[up.stop, down.stop].flatMap((stop) => (stop && meets(stop) ? [leftOf(stop)] : [])), column.left);
+  // Round 9 (C-9c, ruling 40): a display whose main row the text layer does not hold (a scan's page with the printed "E = RT" as a picture: only the
+  // fraction's "4F", the exponent and the label "[3]" are text) has no ink at the left of its own rows to say where it starts: its box goes
+  // out to the left edge of the prose that closes it, as far as 0.6 of the column's width at most, so the picture is whole.
+  if (unnumbered && kept.some((row) => BRACKET_LABEL.test(row.text.trim())) && !kept.some((row) => row.text.includes("=")) && stopsLeft < x0 && x0 - stopsLeft <= BAND_LABEL_REACH * (x1 - stopsLeft)) x0 = stopsLeft;
   const r = (n: number) => Math.round(n * 10) / 10;
   return { page, box: [r(x0 - 3), r(y0), r(x1 + 3), r(y1)], rows: bandRows };
 }
