@@ -322,7 +322,11 @@ const MATH_SYMBOL = /[=+×÷√∑∏∫∂≈≤≥∈∉±−·∞→←↔≡
 const EQUATION_MAX = 120;
 /** 1-B3-02: an equation's number: "(3)", "(3a)", "( 1 )" (an OCR layer spaces it), "( l )" (the digit read as a letter l or I)
  *  and "(7a,b,c)" (one equation printed in parts). Captured without its brackets. */
-const EQUATION_LABEL = /\(\s*((?:\d{1,3}|[lI])\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)\s*$/;
+const EQUATION_LABEL = /\(\s*((?:\d{1,3}(?:\.\d{1,3}){0,2}|[lI])\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)\s*$/;
+/** Round 7 (ruling 30): a book numbers its equations by chapter, "(3.8)", "(3.10a)" or "(3.2.1)". A decimal is also a value, a
+ *  percentage and a standard deviation in a table row, so such a label counts only as shown here: no leading zero, nothing after the
+ *  number, and `equationOf` asks more of the row (a run of its own, few words before it). */
+const CHAPTER_LABEL = /^\(\s*[1-9]\d{0,2}(?:\.\d{1,3}){1,2}\s*[a-z]?\s*\)$/;
 /** The words before a bracketed number that make it a reference to an equation, a figure or a table. */
 const CITES_ELSEWHERE = /\b(?:Eqs?|Equations?|Figs?|Figures?|Tables?|see|and)\.?\s*$/i;
 
@@ -574,6 +578,12 @@ export function equationOf(line: PdfLine): OutlineEquation | null {
   // writes the line whole) has none to judge and is read by its words.
   if (line.tail && !(EQUATION_LABEL.test(line.tail.text) && line.tail.text.startsWith("("))) return null;
   const number = numbered[1].replace(/\s+/g, "").replace(/^[lI]/, "1");
+  if (number.includes(".")) {
+    // A chapter-numbered label: the number is a run of its own (a row of one run cannot be judged), the row before it is notation
+    // and not a sentence, and the label is not a decimal with words around it ("(3.8 eV)" never reaches here: nothing may follow the number).
+    if (!line.tail || !CHAPTER_LABEL.test(line.tail.text)) return null;
+    if (wordsOf(text.slice(0, numbered.index)).length >= 3) return null;
+  }
   return { text: text.slice(0, numbered.index).trim(), number: `(${number})` };
 }
 
@@ -1941,7 +1951,7 @@ const LATIN_WORD = /^\p{Lu}?\p{Ll}{2,}$/u;
 const LATIN_ONLY = /^\p{Script=Latin}+$/u;
 /** The words a display is led into or carried on by ("and", "where"): a row that opens with one is the sentence's. */
 const LEAD_WORDS = new Set(["and", "or", "where", "with", "if", "then", "when", "here", "thus", "hence", "but", "so", "as", "whence", "while"]);
-const ORPHAN_LABEL = /^\(\s*(?:\d{1,3}\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)$/;
+const ORPHAN_LABEL = /^\(\s*(?:\d{1,3}\s*[a-z]?(?:\s*,\s*[a-z])*)\s*\)$|^\(\s*[1-9]\d{0,2}(?:\.\d{1,3}){1,2}\s*[a-z]?\s*\)$/;
 
 /** A math font's own brackets and plus read as the Icelandic letters eth, thorn and capital thorn: "(2π)" arrives as "ð2 πÞ", and
  *  "tð" is t( . A token holding one is notation, never a word of a sentence (round 7, Ungurean 25: three such tokens made the
@@ -2107,6 +2117,9 @@ export function displayBandOf(rows: readonly PdfLine[], ctx: BandContext, isEqua
     y1 = Math.max(...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
     y0 = Math.min(...kept.map((l) => l.y - l.size * BOX_TIGHT_BELOW));
   }
+  // A prose line above that stands closer to the rows than the room the box's own ink needs (a short line like "and" set in the
+  // gap beside a display, 9 pt above its baseline): the box still holds every row's ink, never a cut of it (round 7: the "(3.9)" row under "and").
+  if (up.stop && !up.neighbour) y1 = Math.max(y1, ...kept.map((l) => l.y + l.size * BOX_TIGHT_ABOVE));
   if (y1 - y0 > ctx.body.size * BAND_MAX) return null;
   const x0 = Math.min(...kept.map(leftOf));
   const x1 = Math.max(...kept.map(rightOf));
