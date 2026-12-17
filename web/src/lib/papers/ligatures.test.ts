@@ -175,8 +175,8 @@ describe("learnLigatures — rule 1: the code's ligature is learned from the pap
 // ── §1h.444: the other f-ligatures, and a short list of common words as a second witness ────────────────────
 
 describe("learnLigatures — the other f-ligatures a font may set (P12-67, §1h.444)", () => {
-  it("has ft, fb, fh, fj, fk, fft, ffb and ffh as candidates, after the five it always had", () => {
-    expect([...LIGATURE_CANDIDATES]).toEqual(["fi", "fl", "ff", "ffi", "ffl", "ft", "fb", "fh", "fj", "fk", "fft", "ffb", "ffh"]);
+  it("has ft, fb, fh, fj, fk, fft, ffb, ffh and ti as candidates, after the five it always had", () => {
+    expect([...LIGATURE_CANDIDATES]).toEqual(["fi", "fl", "ff", "ffi", "ffl", "ft", "fb", "fh", "fj", "fk", "fft", "ffb", "ffh", "ti"]);
   });
 
   it.each(["fi", "fl", "ff", "ffi", "ffl", "ft", "fb", "fh", "fj", "fk", "fft", "ffb", "ffh"])("learns %s from the paper's own words", (ligature) => {
@@ -203,7 +203,7 @@ describe("learnLigatures — the second witness: a short list of common words (P
 
   it("is a few hundred lower-case words, a word once, each holding a letter pair of a candidate", () => {
     expect(LIGATURE_WORDS.length).toBeGreaterThanOrEqual(200);
-    expect(LIGATURE_WORDS.length).toBeLessThanOrEqual(800);
+    expect(LIGATURE_WORDS.length).toBeLessThanOrEqual(1000);
     expect(new Set(LIGATURE_WORDS).size).toBe(LIGATURE_WORDS.length);
     for (const word of LIGATURE_WORDS) {
       expect(word).toMatch(/^[a-z]+$/);
@@ -990,5 +990,46 @@ describe("ligatures — rule 3: linear in the size of the text (P12-67)", () => 
     const run = timed(() => restoreLigatures(doc));
     expect(run.ms).toBeLessThan(BUDGET_MS);
     expect(JSON.stringify(run.value)).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+});
+
+describe("learnLigatures — ti (ruling 31): a font that sets the ti ligature as a glyph with no Unicode mapping", () => {
+  const TI = "\uE0B1";
+  const FI = "\uE0B2";
+
+  it("learns ti from the paper's own plain words", () => {
+    const learned = learnLigatures([`The ac${TI}on and the na${TI}on; the ${TI}me.`, "The action and the nation; the time."]);
+    expect(learned.get(TI)).toBe("ti");
+  });
+
+  it("learns ti from the common-word list when the paper prints no ti word plainly", () => {
+    // the font ligates every ti, so the paper has "posi\uE0B1ve" and never "positive"
+    const text = `A posi${TI}ve and a nega${TI}ve prac${TI}cal ar${TI}cle; collec${TI}vely.`;
+    const learned = learnLigatures([text]);
+    expect(learned.get(TI)).toBe("ti");
+    expect(applyLigatures(text, learned)).toBe("A positive and a negative practical article; collectively.");
+  });
+
+  it("does not learn ti from one word", () => {
+    expect(learnLigatures([`One posi${TI}ve word only.`]).has(TI)).toBe(false);
+  });
+
+  it("leaves a code alone when words say ti and another candidate says otherwise (rival collision)", () => {
+    // "?ne" reads fine (fi) and tine (ti); "?le" reads file and tile; "?re" reads fire and tire. Both candidates fit
+    // every word, so the code is not settled and the marker stays.
+    const A = "\uE0B3";
+    const learned = learnLigatures([`The ${A}ne ${A}le ${A}re.`, "A fine file, a fire; a tine, a tile, a tire."]);
+    expect(learned.has(A)).toBe(false);
+  });
+
+  it("keeps fi for a fi code whose words a ti reading cannot match", () => {
+    const learned = learnLigatures([`The ${FI}rst ${FI}gure and the ${FI}nal ${FI}ne.`, "first figure final fine"]);
+    expect(learned.get(FI)).toBe("fi");
+  });
+
+  it("one plain word that a symbol code before a letter would spell is not enough for ti", () => {
+    // "\uE0B4c" reads "tic", a word the paper prints once; "\uE0B4m" reads "tim", a word nobody prints: one word, no vote
+    const M = "\uE0B4";
+    expect(learnLigatures([`At 25${M}C, and 30${M}m.`, "the tic; a tin"]).has(M)).toBe(false);
   });
 });

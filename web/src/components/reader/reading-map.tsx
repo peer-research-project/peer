@@ -93,7 +93,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import "./reading-map.css";
-import type { PaperReading } from "@/lib/papers/reading";
+import type { PaperReading, ReadingReferences } from "@/lib/papers/reading";
 import {
   gistRoute,
   groupTotals,
@@ -105,7 +105,9 @@ import {
 } from "@/lib/papers/reading-map";
 import type { ParagraphGuide } from "@/lib/papers/paragraph-guide";
 import { partOf } from "@/lib/papers/reading-partition";
-import { MAP, PEERS_READING, ROUTE } from "./copy";
+import type { QuestionAbsence } from "@/lib/papers/route-display";
+import { MAP, PEERS_READING, REFERENCES, ROUTE } from "./copy";
+import { REFERENCES_ANCHOR } from "./reference-list";
 import { followSectionLink } from "./evidence-quote";
 import { MathText } from "./math";
 import {
@@ -301,6 +303,15 @@ function SummaryLine({ text }: { text: string }) {
 /** P11-35: how many characters at the end of a term's last word travel with its count when a term must break inside itself ("…ethane ×14" breaks as "…etha" / "ne ×14"). */
 const COUNT_COMPANY = 3;
 
+/** 2-B6-01: the opening of a verified quote, at most this many characters, cut at a word. */
+const ANSWER_QUOTE_CHARS = 200;
+export function clampQuote(quote: string): string {
+  const text = quote.replace(/\s+/g, " ").trim();
+  if (text.length <= ANSWER_QUOTE_CHARS) return text;
+  const cut = text.slice(0, ANSWER_QUOTE_CHARS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), ANSWER_QUOTE_CHARS / 2)).trimEnd()}\u2026`;
+}
+
 /**
  * P11-35: the fact line's terms ("mentions growing ×6, LCO ×6, parameter ×4"), drawn so that a term's last word and its count never part at a line's end. The text is
  * `ROUTE.mentions`' own, joined the same way with plain spaces. Each stated term is cut before its last word: what stands before it (the first words of a multi-word
@@ -373,11 +384,18 @@ export function ReadingMapView({
   gists,
   source,
   reveal,
+  absence,
+  references,
 }: {
   map: ReadingMap;
+  /** Ruling 32 (round 7): the paper's reference list, the Contents' last row. It carries no mark, no tier and no count of
+   *  words: it is not a section of the map, and the route never reaches it. Absent: no such row. */
+  references?: ReadingReferences;
   /** The reader's questions routed through the paper (`readingRoute`), with
    *  the report's Tier 2 marks merged over them once there is one. */
   route?: DrawRoute;
+  /** 2-B6-05: each question's words the paper never uses (`routeAbsence`), one line above the Contents. Absent: no line. */
+  absence?: readonly QuestionAbsence[];
   /** Rows whose paragraph lines start open, by position (tests; the page opens none of several rows). Absent: a map
    *  of one row starts open, a map of several closed. */
   openRows?: readonly number[];
@@ -519,6 +537,17 @@ export function ReadingMapView({
           {shownOnPhone ? MAP.hide : MAP.show}
         </button>
       </p>
+      {/* 2-B6-05: the question's own words the paper never uses, once per question, above the rows they would have lit. */}
+      {absence && absence.length > 0 && (
+        <div data-map-absent="" className="annotation mt-2 space-y-1 text-text-faint wrap-anywhere">
+          {absence.map((entry) => (
+            <p key={entry.number}>
+              {ROUTE.notFound(entry.absent, entry.multiple ? entry.number : undefined)}
+              {entry.found.length > 0 ? `. ${ROUTE.foundInstead(entry.found)}` : ""}
+            </p>
+          ))}
+        </div>
+      )}
       <div className={shownOnPhone ? undefined : "hidden sm:block"}>
         <ol data-map-list="" className="mt-2 space-y-1">
           {map.sections.map((row, k) => {
@@ -543,13 +572,21 @@ export function ReadingMapView({
             // P2-04b (§1g.15): a background mark Tier 0 found nothing in has no
             // counts to state, so it says what the mark is for, not the bare tier.
             // P11-35: the words are `ROUTE.mentions`' own, drawn by `MentionsLine` so that a term and its count never part.
+            // 2-B6-01: a row a verified answer names says so first ("Answers your question"); the counts, if any, come after it.
             const fact: ReactNode = group
               ? null
+              : mark?.answer
+              ? mark.hits.length > 0
+                ? <>{`${ROUTE.answers} · `}<MentionsLine hits={mark.hits} /></>
+                : ROUTE.answers
               : mark
               ? mark.hits.length > 0
                 ? // P10-06: "strongest · mentions …", "relevant · mentions …", and for the faintest just "mentions …".
                   mark.tier === "faint"
                   ? <MentionsLine hits={mark.hits} />
+                  : // 2-B6-02: a row lit by word matches alone says it is a keyword match, not a checked answer (short here, full in the tooltip).
+                  mark.tier === "strong" || mark.tier === "medium"
+                  ? <>{`${ROUTE.tiers[mark.tier]} · `}<span title={ROUTE.keywordFull}>{ROUTE.keyword}</span>{" · "}<MentionsLine hits={mark.hits} /></>
                   : <>{`${ROUTE.tiers[mark.tier]} · `}<MentionsLine hits={mark.hits} /></>
                 : mark.tier === "background"
                   ? ROUTE.backgroundWhy
@@ -598,6 +635,20 @@ export function ReadingMapView({
                 </div>
                 {/* Peer's words: the tier and the counts behind it. */}
                 {fact && <p className="annotation pl-5 text-text-faint wrap-anywhere">{fact}</p>}
+                {/* 2-B6-01: the verified quote, opening clamped, with no fold to open; it jumps to the paragraph that holds it. */}
+                {mark?.answer && (
+                  <p data-map-answer="" className="mt-1 pl-5 font-reading italic text-body-sm leading-[1.45] text-text-muted line-clamp-2">
+                    <a
+                      href={`#${mark.answer.paragraph !== undefined ? paragraphAnchor(at, mark.answer.paragraph) : rowAnchor}`}
+                      onClick={(event) =>
+                        followSectionLink(event, mark.answer?.paragraph !== undefined ? paragraphAnchor(at, mark.answer.paragraph) : rowAnchor, reveal)
+                      }
+                      className="hover:text-heading hover:underline"
+                    >
+                      <MathText text={clampQuote(mark.answer.quote)} />
+                    </a>
+                  </p>
+                )}
                 {/* The paper's words: the sentence that says most. */}
                 {expanded && mark?.evidence && (
                   <p className="mt-1 pl-5 font-reading italic text-body-sm leading-[1.45] text-text-muted">
@@ -643,6 +694,29 @@ export function ReadingMapView({
               </li>
             );
           })}
+          {/* Ruling 32: the reference list, last. Not a row of `map`: no route, mark, role or words, and the summary line does not count it. */}
+          {references && references.entries.length > 0 && (
+            <li data-map-row="" data-map-references="" data-level={1}>
+              <div className={`flex items-baseline gap-2 ${TOUCH_CENTER}`}>
+                <span aria-hidden className="reader-map-toggle-spacer" />
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                  <a
+                    href={`#${REFERENCES_ANCHOR}`}
+                    onClick={(event) => followSectionLink(event, REFERENCES_ANCHOR, reveal)}
+                    className="min-w-0 flex-[1_1_14rem] font-reading text-body-sm leading-[1.45] text-text-muted transition-colors hover:text-heading [.reader-left_&]:font-sans"
+                  >
+                    <MathText text={references.heading} />
+                  </a>
+                  <MetaLine
+                    parts={[
+                      ...(typeof references.page === "number" ? [{ name: "page", text: MAP.page(references.page) }] : []),
+                      { name: "words", text: REFERENCES.entries(references.entries.length) },
+                    ]}
+                  />
+                </div>
+              </div>
+            </li>
+          )}
         </ol>
       </div>
     </section>

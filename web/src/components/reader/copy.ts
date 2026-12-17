@@ -58,8 +58,24 @@ export const FOR_YOUR_QUESTIONS = {
   /** P2-08b (§1g.21 (2)): the model offered answers and every one failed
    *  verification — Peer's own words, never a claim about the paper. */
   unverified: "Peer could not verify an answer in the paper's own words.",
+  /** 1-B4-04: the same, with the reason. A scan's text has reading errors, so a quote cannot be matched exactly. */
+  unverifiedScan:
+    "Peer could not check an answer against this PDF. Its text comes from a scan with reading errors, so quotes cannot be matched exactly. Read the marked sections.",
+  /** 1-B4-04: clean text the model's quotes still did not match. */
+  unverifiedText: "Peer could not verify an answer in the paper's own words. The paper may still cover it; read the marked sections.",
   readNext: "Read next",
   background: "background",
+} as const;
+
+/** 2-B5-04: the question area, when the model was asked and did not finish. */
+export const MODEL_RETRY = {
+  /** Under the question bar, where a lone "Submitted" would otherwise stand. */
+  questionUnanswered: "The model did not finish this answer.",
+  tryAgain: "Try again",
+  /** Ruling 18 (round 4): a question the model's reply holds no usable entry for. */
+  notAnswered: "The model did not answer this question.",
+  /** Round 4: the report was written from the abstract alone and the questions were never put to the model. No retry can change it. */
+  notAsked: "Only the abstract was available, so your question was not asked of the model.",
 } as const;
 
 /** Under a block Peer wrote with no sentence of the paper to show for it. */
@@ -91,6 +107,14 @@ export const LEAD_CLAIM_LABEL = "The claim";
 export const ABSTRACT_LABEL = "Abstract";
 
 /** The paper itself, when the extractor reached it. */
+/** Ruling 32 (round 7): the reference list, the last part of the reading. The heading itself is the paper's own, as printed. */
+export const REFERENCES = {
+  /** The Contents row's count, in the place a section's words stand: how many entries the list holds. */
+  entries: (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`,
+  /** The accessible name of the list. */
+  label: (heading: string, count: number) => `${heading}, ${count} ${count === 1 ? "entry" : "entries"}`,
+} as const;
+
 export const BODY = {
   heading: "The paper",
   open: "Read it here",
@@ -243,6 +267,17 @@ export const ROUTE = {
     none: "not mentioned",
   },
   vague: "Ask something more specific and Peer can point you to the right sections.",
+  /** 2-B6-01: a row a verified answer of the model's report names — the quote under it is the paper's own, checked word for word. */
+  answers: "Answers your question",
+  /** 2-B6-05: one line per question, above the Contents, naming the question's words the paper never uses (`number` is shown only with
+   *  more than one question), and — after it — the ones it does, so a reader sees at once that nothing here is a match for them. */
+  notFound: (terms: readonly string[], number?: number) => `${number ? `Q${number}: ` : ""}Not found anywhere in this paper: ${terms.join(", ")}`,
+  foundInstead: (hits: ReadonlyArray<{ term: string; count: number }>) =>
+    `Found: ${hits.slice(0, 5).map((hit) => `${hit.term} ×${hit.count}`).join(", ")} (word matches only)`,
+  /** 2-B6-02: a row Tier 0 lit by the reader's own words says so — a word match is a hint, never a checked answer. The short form is in the
+   *  row, the full sentence its tooltip. */
+  keyword: "keyword match",
+  keywordFull: "keyword match, not a checked answer",
   /** P2-04b: the map's fact line for a `background` mark with no Tier 0 hits
    *  (the report named the section as context for an answer; no count to give). */
   backgroundWhy: "background · context for an answer",

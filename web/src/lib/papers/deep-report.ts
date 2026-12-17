@@ -32,12 +32,14 @@
 import { createHash } from "node:crypto";
 import type { Paper } from "@/types";
 import { reportModelTier } from "@/lib/llm/provider-models";
+import { failureOf } from "@/lib/llm/call-budget";
 import type { DigestProvider } from "@/lib/llm/providers/types";
 import {
   emptyReport,
   sanitizePaperReport,
   type PaperReport,
   type PaperReportDepth,
+  type ReportFailureReason,
   reviewPaperLabel,
 } from "./report";
 import { locateSection, sectionCorpus, verifyReportEvidence, type SectionCorpusEntry } from "./evidence";
@@ -114,6 +116,11 @@ interface BuildDeepReportArgs {
    * none, Pass 1q never runs and Pass 2's prompt has no question in it.
    */
   questions?: readonly string[];
+  /**
+   * 2-B5-01: told why a null came back (never the error, never any text). Optional and called at most
+   * once, only when the result is null because a model call failed or answered unreadably.
+   */
+  onFailure?: (reason: ReportFailureReason) => void;
 }
 
 function totalBodyChars(doc: ExtractedDocument): number {
@@ -325,6 +332,19 @@ const QUOTED_ITEM = (what: string) => ({
   sectionId: "the `id` of the section the sentence is from",
 });
 
+/**
+ * M7: a PDF whose text is a scan's old OCR layer holds misreads ("devosit" for "deposit"). Evidence is held to the
+ * paper's own characters, so a model that "corrects" a misread quotes a sentence the paper does not contain and the
+ * claim is dropped. Told to copy exactly as printed, misreads included, it quotes what Peer can match. Only for those
+ * documents: for clean text the prompts are unchanged.
+ */
+export const OCR_COPY_RULE =
+  "The text comes from a scan read by old OCR software and may contain misread characters or words. Copy every quoted sentence exactly as it is printed in the supplied text, misreads included. Never correct, repair or modernise a word, even when it looks wrong.";
+
+function ocrRules(doc: ExtractedDocument): string[] {
+  return doc.textQuality?.ocrLayer ? [OCR_COPY_RULE] : [];
+}
+
 function buildPass1Prompt(paper: Paper, doc: ExtractedDocument): string {
   const sections = bodySections(doc);
   const assemble = (texts: string[]) =>
@@ -347,6 +367,7 @@ function buildPass1Prompt(paper: Paper, doc: ExtractedDocument): string {
         "Each item's `text` must be a verbatim sentence from the supplied sections.",
         "Each item's `sectionId` is the `id` of the section the sentence was copied from.",
         "Skip generic background sentences; only include sentences that show contribution, finding, method, or comparison.",
+        ...ocrRules(doc),
       ],
     });
   return fitTexts(sections.map((section) => section.text), assemble, (prompt) => prompt.length, PASS1_MAX_INPUT_CHARS);
@@ -441,7 +462,7 @@ function questionSections(doc: ExtractedDocument, questions: readonly string[]):
   return ordered;
 }
 
-function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: readonly string[]): string {
+function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: readonly string[], doc: ExtractedDocument): string {
   const fitted = fitTexts(
     sections.map((section) => section.text),
     (texts) => sections.map((section, i) => ({ ...section, text: texts[i] })),
@@ -465,6 +486,7 @@ function buildQuestionPrompt(paper: Paper, sections: BodySection[], questions: r
       "Return ONLY valid JSON.",
       "Each `text` is a verbatim sentence from the supplied sections; each `sectionId` is the `id` of the section it was copied from.",
       `At most ${MAX_RELEVANT_PER_QUESTION} sentences per question; an empty list is correct when no sentence bears on it.`,
+      ...ocrRules(doc),
     ],
   });
 }
@@ -535,7 +557,7 @@ async function runQuestionPass(args: {
     try {
       const raw = await provider.generateJsonText({
         systemPrompt: PASS1Q_SYSTEM,
-        userPrompt: buildQuestionPrompt(paper, questionSections(doc, sorted), sorted),
+        userPrompt: buildQuestionPrompt(paper, questionSections(doc, sorted), sorted, doc),
         maxTokens: 3000,
         tier: "small",
       });
@@ -793,6 +815,7 @@ function buildPass2Prompt(args: {
         ? ["`relationToYourWork.basedOn` is the reader's project text copied back."]
         : []),
       ...(asked ? questionRules : []),
+      ...ocrRules(doc),
     ],
   });
   // §1g.2: the body is cut to fit; the schema and the rules are appended
@@ -822,6 +845,8 @@ async function runPass2(args: {
   questions: readonly string[];
   questionRelevant?: QuestionRelevant;
   provider: DigestProvider;
+  /** Set when the reply could not be read as JSON. */
+  note?: { badReply?: boolean };
 }): Promise<PaperReport | null> {
   if (!args.provider.generateJsonText) return null;
 
@@ -844,7 +869,12 @@ async function runPass2(args: {
     tier: reportModelTier(),
   });
   const parsed = safeJson(raw);
-  if (!parsed) return null;
+  if (!parsed) {
+    // 2-B5-03: the one silent failure. The length only — never any of the reply.
+    console.warn(`[papers/deep-report] pass 2 reply was not JSON (length ${raw.length})`);
+    if (args.note) args.note.badReply = true;
+    return null;
+  }
   // §1g.3: the answers are kept only against the request's own questions.
   return sanitizePaperReport(parsed, { questions: args.questions });
 }
@@ -861,6 +891,7 @@ export async function generateDeepReport(
   const questions = cleanQuestions(args.questions);
   if (!provider.generateJsonText) return null;
   if (doc.sections.length === 0) return null;
+  const note: { badReply?: boolean } = {};
 
   try {
     const bodyChars = totalBodyChars(doc);
@@ -869,7 +900,8 @@ export async function generateDeepReport(
     // no question pass either; the server verifies the answers anyway.
     const runsQuestionPass = runsPass1 && questions.length > 0;
     // §1g.4: the memory's key — the document itself, nothing about the reader.
-    const docHash = runsPass1 ? sha256(JSON.stringify(doc)) : "";
+    // Ruling 32: the reference list is not part of the document the model reads, so not of its key.
+    const docHash = runsPass1 ? sha256(JSON.stringify({ ...doc, references: undefined })) : "";
     // Independent of each other, so side by side: Pass 1 never sees a
     // question, Pass 1q runs only when there is one.
     const [signal, questionRelevant] = await Promise.all([
@@ -888,8 +920,13 @@ export async function generateDeepReport(
       questions,
       questionRelevant,
       provider,
+      note,
     });
-    if (!report) return null;
+    if (!report) {
+      // An unreadable reply is the one null that is not an exception (and is logged where it is found).
+      if (note.badReply) args.onFailure?.("bad_reply");
+      return null;
+    }
 
     // The model was never asked for a relation without a project; should it
     // volunteer one anyway, it is not kept. With a project, `basedOn` is the
@@ -931,6 +968,7 @@ export async function generateDeepReport(
       "[papers/deep-report] generation failed:",
       err instanceof Error ? err.name : typeof err,
     );
+    args.onFailure?.(failureOf(err));
     return null;
   }
 }

@@ -280,7 +280,9 @@ describe("/privacy - Check key and where the model key lives", () => {
     const shape = usage.slice(usage.indexOf("export interface LlmUsage"), usage.indexOf("export function logLlmUsage"));
     // provider, model, the call site's fixed name ("test" for a check), the token counts, the time, ok.
     const fields = [...shape.matchAll(/^\s*(\w+)\??:/gm)].map((match) => match[1]);
-    expect(fields).toEqual(["provider", "model", "path", "inputTokens", "outputTokens", "thinkingTokens", "latencyMs", "ok"]);
+    // 2-B5-03: plus `outcome`, a few words on how a failed call failed ("timeout", "http 429"): a label from
+    // `outcomeLabel` (call-budget.ts), never an error message or any text of the request or the reply.
+    expect(fields).toEqual(["provider", "model", "path", "inputTokens", "outputTokens", "thinkingTokens", "latencyMs", "ok", "outcome"]);
     expect(shape).not.toMatch(/key|prompt|text|content|user/i);
     // The line prints those fields and nothing else.
     const writer = usage.slice(usage.indexOf("export function logLlmUsage"), usage.indexOf("export function now"));
@@ -315,7 +317,8 @@ describe("/privacy - Check key and where the model key lives", () => {
       expect(testBlock(file)).toContain(`userPrompt: '{"ping":true}'`);
       const body = fn(file, call);
       expect(body.match(/\bfetch\(/g)).toHaveLength(1);
-      expect(body.match(/logLlmUsage\(/g)).toHaveLength(2);
+      // 2-B5-03: a fetch that never answers (timeout, network) now writes one line, with its outcome: three writers, one per way out.
+      expect(body.match(/logLlmUsage\(/g)).toHaveLength(3);
     }
     // Anthropic: one request with retries off, logged once whichever way it goes.
     const anthropic = testBlock("src/lib/llm/providers/anthropic.ts");

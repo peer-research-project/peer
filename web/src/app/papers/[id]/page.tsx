@@ -91,7 +91,9 @@ import {
   FigureRegistry,
   pickRelated,
 } from "@/components/reader/report-sections";
-import { ForYourQuestions } from "@/components/reader/for-your-questions";
+import { ForYourQuestions, unansweredQuestions } from "@/components/reader/for-your-questions";
+import { ModelRetry, UnansweredQuestions } from "@/components/reader/model-retry";
+import { ReadingQuality } from "@/components/reader/reading-quality";
 import { NextRow } from "@/components/reader/next-row";
 import { LoadingMat } from "@/components/reader/loading-mat";
 import { ReaderToast, useReaderToast } from "@/components/reader/reader-toast";
@@ -105,6 +107,7 @@ import {
 import { THUMB_BAR_PX, THUMB_BAR_QUERY } from "@/components/shell/thumb-bar";
 import { PAGE_CLASS, SPREAD_GRID } from "@/components/reader/spread";
 import { BookReader } from "@/components/reader/book-reader";
+import { OriginalPages } from "@/components/reader/original-pages";
 import { sentencesWhileWaiting, useReading } from "@/components/reader/use-reading";
 import { useParagraphGuide } from "@/components/reader/use-paragraph-guide";
 import { useStructureReview } from "@/components/reader/use-structure-review";
@@ -113,6 +116,7 @@ import { NotesButton } from "@/components/notes/notes-button";
 import { PAPER_BODY_ID } from "@/components/reader/paper-body";
 import { QuestionField, focusFirstEmptyQuestion } from "@/components/reader/question-field";
 import { ReadingMapView, readingRoute } from "@/components/reader/reading-map";
+import { gateRoute, routeAbsence } from "@/lib/papers/route-display";
 import { closingPartition, partitionedMap, withPartitionMarks } from "@/lib/papers/reading-partition";
 import { applyStructureReview, structureDraftOf } from "@/lib/papers/structure-review";
 import { useDebouncedQuestions } from "@/components/reader/use-debounced-questions";
@@ -752,8 +756,17 @@ function Reader({
   // the map and the body both take it as a `DrawRoute`
   // (the shared `RouteResult` contract is untouched), so no cast is needed.
   const mergedRoute = useMemo(
-    () => mergeQuestionRoute(tier0Route, questionRouteOverlay(report?.forYourQuestions)),
-    [tier0Route, report?.forYourQuestions],
+    () => mergeQuestionRoute(tier0Route, questionRouteOverlay(report?.forYourQuestions, reading?.body)),
+    [tier0Route, report?.forYourQuestions, reading?.body],
+  );
+
+  // 2-B6-03: what the Contents and the body SHOW of that route. `gateRoute` lowers a row that holds no core term of the question
+  // (an ordinary word alone) from strongest/relevant to "less relevant"; it is display only — the model's sections and the defined
+  // terms' scope below read `tier0Route`/`mergedRoute`, untouched.
+  const absence = useMemo(() => routeAbsence(tier0Route), [tier0Route]);
+  const drawnRoute = useMemo(
+    () => mergeQuestionRoute(gateRoute(tier0Route, reading?.map), questionRouteOverlay(report?.forYourQuestions, reading?.body)),
+    [tier0Route, reading?.map, report?.forYourQuestions, reading?.body],
   );
 
   // P3-01 (§1h.1; §3d 13): the paper's own defined terms — the sentences the paper defines
@@ -843,8 +856,8 @@ function Reader({
     [reading, overlayPartition],
   );
   const route = useMemo(
-    () => withPartitionMarks(mergedRoute, reading?.map, reading?.body, overlayPartition),
-    [mergedRoute, reading?.map, reading?.body, overlayPartition],
+    () => withPartitionMarks(drawnRoute, reading?.map, reading?.body, overlayPartition),
+    [drawnRoute, reading?.map, reading?.body, overlayPartition],
   );
   // P12-53 (§1h.428; B P12-42): the structure the rules drew is checked by the model, once per paper, whenever the
   // reader has a model (`providerConfigured` — not the deep-report switch). The rules' draft is made here, in the
@@ -1099,13 +1112,14 @@ function Reader({
       providerConfigured,
       profileHasProject,
       modelFailed: model.failed,
+      failureReason: model.failureReason,
       keyNeedsSignIn: signInForKey,
     });
     // P12-58 (rule 3): while the full text has not settled, the abstract-only sentence is not true of the
     // paper — it is not read yet. `sentencesWhileWaiting` puts one calm line in its place (and, after three
     // minutes of asking, one that says so and points at the reload); a model's own sentence stays.
     return sentencesWhileWaiting(described, wait, availability !== null);
-  }, [reading, availability, providerConfigured, profileHasProject, model.failed, wait, signInForKey]);
+  }, [reading, availability, providerConfigured, profileHasProject, model.failed, model.failureReason, wait, signInForKey]);
 
   // The plate's own terms — allocated across the briefing when the paper is
   // in it, so the plate here is the plate on the card; alone otherwise.
@@ -1433,6 +1447,13 @@ function Reader({
   // blocks. (A paper with no body has no tabs and no common slot: they stay first in its
   // additions, as before.)
   const answers = report?.forYourQuestions ? <ForYourQuestions report={report} map={reading.map} /> : null;
+  // 2-B5-04: a model that was asked and did not finish leaves a retry beside the question bar, never a lone "Submitted".
+  const modelRetry = model.failed ? <ModelRetry hasQuestion={settledQuestions(asked).length > 0} onRetry={model.retry} /> : null;
+  // Ruling 18 (round 4): a valid reply with no usable entry for a question the reader asked: the question, the plain line, "Try again".
+  // Round 4: questions that rode the request and got no entry (any depth: a deep read that fell back to the abstract-only report too)
+  // offer "Try again"; questions that never rode it (abstract-only request) say so, with no retry.
+  const unanswered = !model.failed && model.questionsSent ? unansweredQuestions(report, settledQuestions(asked)) : [];
+  const notAsked = !model.failed && !model.questionsSent && report ? settledQuestions(asked) : [];
   // Under "Paper digestion": the map and the body. Under "Summary" (and on a paper with no body,
   // which has no tabs): the abstract and the report's blocks.
   const digestion = hasBody && tab === "digestion";
@@ -1537,6 +1558,7 @@ function Reader({
           />
         }
         details={
+          <>
           <DecisionBlock
             part="details"
             sentences={sentences}
@@ -1557,18 +1579,20 @@ function Reader({
                 if (paper.id.startsWith("upload:")) router.replace("/");
               }} /> : undefined}
           />
+          <ReadingQuality reading={reading} />
+          </>
         }
         // P11-16 follow-up: what the report is waiting on — the progress bar and its status line — stands in the left pane's fixed zone, directly
         // after the commands, so it stays on screen while a report generates; in one column it follows the details, as it always did.
         progress={<DecisionBlock part="progress" stage={model.stage} />}
         // P7-14 (R10): the strip under the decision block, only on a paper Peer has read in full.
         tabs={hasBody ? <ReaderTabs tab={tab} onSelect={selectTab} /> : undefined}
-        bookHint={!hasBody && fromServer ? <p className="reader-book-hint">Book view needs full text</p> : undefined}
+        bookHint={<>{!hasBody && fromServer ? <p className="reader-book-hint">Book view needs full text</p> : undefined}<OriginalPages reading={reading} /></>}
         tab={hasBody ? tab : undefined}
         // P10-04 (review 3.1): the map (P1-04, §1f.12: from the reading the server built, absent without a body)
         // stands directly under the strip and floats with it, under both tabs; it is the paper's one contents
         // list (R5). A row clicked under "Summary" brings the body in first (`reveal`).
-        map={hasBody && reviewedMap ? <ReadingMapView key={`map:${paper.id}`} map={reviewedMap} route={route} gists={paragraphGists} reveal={reveal} source={reading.provenance.sourceLabel} /> : undefined}
+        map={hasBody && reviewedMap ? <ReadingMapView key={`map:${paper.id}`} map={reviewedMap} route={route} absence={absence} gists={paragraphGists} reveal={reveal} source={reading.provenance.sourceLabel} references={reading.references} /> : undefined}
         // The blocks both tabs share (Q6): the question field (P1-03, §1f.10 — only where Peer has
         // the paper's text; without it there is nothing to point a question at, and the Decision
         // block already says why; one field per paper) and the answers. ONE element each, built here
@@ -1581,6 +1605,9 @@ function Reader({
             {/* P10-08 (review 8.4): the answers are an explain container (`data-explain-source`): a selection inside one is a target; the
                 question field above them is not. The wrapper is here, not in `for-your-questions.tsx`, where the answers are laid out. */}
             <div data-explain-source="answer" className="contents">{answers}</div>
+            {modelRetry}
+            <UnansweredQuestions questions={unanswered} onRetry={model.retry} />
+            <UnansweredQuestions questions={notAsked} />
             <div ref={commonEndRef} aria-hidden className="h-px" />
           </>
         ) : undefined}

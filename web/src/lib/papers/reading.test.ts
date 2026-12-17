@@ -307,7 +307,7 @@ describe("buildReading", () => {
     // is read again once.
     // P12-97, RE-AIMED: 17 -> 18 — no field added; a figure's own text and the running foot leave an uploaded PDF's
     // paragraphs, so a reading cached under 17 can hold them and is read again once.
-    expect(reading.version).toBe(20);
+    expect(reading.version).toBe(22); // PDF garbled text round 7: reading version 22
     expect(reading.paperId).toBe("openalex:W7204479535");
     expect(reading.builtAt).toBe("2026-09-06T12:00:00.000Z");
     expect(reading.provenance).toEqual({
@@ -781,6 +781,21 @@ describe("describeAvailability", () => {
     ]);
   });
 
+  // 2-B5-01: a known cause replaces the bare line; each says what happened in plain words and never claims more.
+  it("model failed with a known cause: one line that says why, then the paper's own text stands", () => {
+    const say = (failureReason: "timeout" | "provider_error" | "bad_reply" | "stream_error") =>
+      describeAvailability({ reading: sectionsHtml, report: null, providerConfigured: true, profileHasProject: true, modelFailed: true, failureReason })[1];
+    expect(say("timeout")).toBe("Your model took too long on this paper and could not finish. Nothing was lost; what is below is the paper's own text.");
+    expect(say("provider_error")).toBe("Your model's service sent an error and it could not finish. This is usually temporary; what is below is the paper's own text.");
+    expect(say("bad_reply")).toBe("Your model answered in a form Peer could not read, so it could not finish; what is below is the paper's own text.");
+    expect(say("stream_error")).toBe("The connection broke before your model could finish; what is below is the paper's own text.");
+  });
+
+  it("a cause with no failure says nothing: the reason is read only when the model failed", () => {
+    const out = describeAvailability({ reading: sectionsHtml, report: null, providerConfigured: true, profileHasProject: true, modelFailed: false, failureReason: "timeout" });
+    expect(out).toHaveLength(1);
+  });
+
   it("no sentence is uppercase", () => {
     const all = [
       ...describeAvailability({ reading: abstractOnly, ...noModel }),
@@ -1045,8 +1060,11 @@ describe("buildReading — where the figure pictures are drawn from (P9-42)", ()
       ATTACHED_LINK,
     );
   const urlsOf = (reading: PaperReading) => reading.body.flatMap((s) => s.figures ?? []).map((f) => f.imageUrl);
+  // E1 / ruling 14 (PDF garbled text): `originalPages` exists only for an upload's pages, so a supplement reading has
+  // it (drawn from the attached upload) and the public paper's own reading does not; it is left out of the comparison.
   const withoutUrls = (reading: PaperReading) => ({
     ...reading,
+    originalPages: undefined,
     body: reading.body.map((s) => ({ ...s, figures: s.figures?.map((f) => ({ ...f, imageUrl: undefined })) })),
   });
   const supplement = (options: { figuresFrom?: string }, fullText = attachedText(), paper: Paper = normalPaper) =>

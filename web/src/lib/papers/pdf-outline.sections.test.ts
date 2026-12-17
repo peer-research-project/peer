@@ -345,7 +345,9 @@ describe("an end-matter heading no longer ends the outline (P12-51, O5)", () => 
   // were, and the acknowledgements are one row more, the last. (The same paper whose end matter opens with the
   // references is byte-identical to the outline before P12-51: the case after this one.)
   it("reads a paper that names every part exactly as it did, and its acknowledgements, the first end matter, as one section more", () => {
-    expect(buildOutline(numberedPaper())).toEqual({
+    // Ruling 32 (round 7): the reference list is no section and nothing else of the outline changes, but it is no longer lost:
+    // it is kept apart in `references`, which this comparison leaves aside (the sections, title and figures are what they were).
+    expect({ ...buildOutline(numberedPaper()), references: undefined }).toEqual({
       title: "A Paper About Quillwort Cathodes",
       sections: [
         ...NUMBERED_SECTIONS,
@@ -359,7 +361,8 @@ describe("an end-matter heading no longer ends the outline (P12-51, O5)", () => 
 
   it("reads a paper whose end matter opens with the references exactly as it did: the entries stay out and nothing is added", () => {
     // (c) Byte-identical to the outline before P12-51 and to the outline before P12-62.
-    expect(buildOutline(numberedPaper(false))).toEqual({
+    // Ruling 32 (round 7): "nothing is added" holds for the sections; the entries are kept apart in `references` (not compared here).
+    expect({ ...buildOutline(numberedPaper(false)), references: undefined }).toEqual({
       title: "A Paper About Quillwort Cathodes",
       sections: NUMBERED_SECTIONS,
       figureCaptions: [],

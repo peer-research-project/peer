@@ -11,10 +11,10 @@
 // Nothing here fills a gap with a fallback — that path was deleted with the
 // old page.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Paper, UserProfile } from "@/types";
 import { apiFetch } from "@/lib/api";
-import type { PaperReport } from "@/lib/papers/report";
+import type { PaperReport, ReportFailureReason } from "@/lib/papers/report";
 import { streamPaperReport } from "@/lib/papers/report-stream";
 import { modelAsked, reportOutcome, requestAbstract } from "@/lib/reader/report-outcome";
 import { aiAvailability, type AiMode } from "@/lib/feed/ai-tier";
@@ -294,6 +294,10 @@ export interface ModelReportState {
   stage: { label: string; pct: number | null } | null;
   /** The model was asked and could not finish; the paper's own text stands. */
   failed: boolean;
+  /** 2-B5-01: why, when the server or the page knows; absent for a cause nobody told (an old report). */
+  failureReason?: ReportFailureReason;
+  /** 2-B5-04: ask again once for the same paper and key; the report was never cached, so only the guard resets. */
+  retry: () => void;
   /**
    * S5: true when `report` just finished generating in this visit — a live
    * model call settled, not a `readCached` hit on mount. The page uses this
@@ -304,12 +308,16 @@ export interface ModelReportState {
   fresh: boolean;
   /** The cache key this report was fetched/cached under — `""` with no paper. */
   reportKey: string;
+  /** Round 4 (ruling 18): the reader's questions ride this request (a deep one with settled questions). When false, a
+   *  report that was written holds no answers because the questions were never put to the model. */
+  questionsSent: boolean;
 }
 
 interface Result {
   key: string;
   report: PaperReport | null;
   failed: boolean;
+  failureReason?: ReportFailureReason;
 }
 
 const NO_QUESTIONS: readonly string[] = [];
@@ -538,10 +546,10 @@ export function useModelReport({
     // about it, so with none the server's empty report is "nothing asked" (`modelAsked`).
     const abstract = requestAbstract(current);
 
-    const fail = () => {
+    const fail = (failureReason?: ReportFailureReason) => {
       if (!active()) return;
       setProgress(null);
-      setResult({ key: reportKey, report: null, failed: true });
+      setResult({ key: reportKey, report: null, failed: true, ...(failureReason ? { failureReason } : {}) });
     };
     // `asked` is whether a model was asked at all. A `noLlm` report is never
     // cached; asked, it is a failure, and unasked it is no model layer.
@@ -549,7 +557,7 @@ export function useModelReport({
       if (!active()) return;
       const outcome = reportOutcome(report, asked);
       if (outcome === "failed") {
-        fail();
+        fail(report?.failureReason);
         return;
       }
       const shown = outcome === "shown" ? report : null;
@@ -575,7 +583,7 @@ export function useModelReport({
         // have reached the full text (R-BYOK-1 (2) narrows only what is known).
         settle(report, modelAsked(userProviderConfigured, { abstract, fullTextRead: deep }));
       } catch {
-        fail();
+        fail("stream_error");
       }
     };
 
@@ -591,6 +599,8 @@ export function useModelReport({
         : { base: baseKey, label: REPORT_STATUS.starting, pct: null };
     const load = async () => {
       let modeSeen = false;
+      // 2-B5-06: what the server said when it broke the stream after the mode event.
+      let streamReason: ReportFailureReason | undefined;
       let asked = false;
       // R-BYOK-1 (2): the deep tier asks a model only once it holds the full text, which the
       // stream says with its `reading` stage; before it the route falls back to the abstract tier.
@@ -641,11 +651,17 @@ export function useModelReport({
             settle(event.report, modelAsked(asked, { abstract, fullTextRead }));
             continue;
           }
+          streamReason = event.reason;
           throw new Error(event.message);
         }
         if (!settled) throw new Error("Report stream ended before a report arrived.");
       } catch {
-        if (!settled && active()) await fetchJsonFallback();
+        if (settled || !active()) return;
+        // 2-B5-06: the JSON request is for a stream that never got going (a proxy that buffers it, a transport
+        // error before the mode event). Once the mode event came, the server has run a model on the reader's own
+        // key: asking again would run it twice, silently. Say what failed and leave the retry to the reader.
+        if (modeSeen) fail(streamReason ?? "stream_error");
+        else await fetchJsonFallback();
       }
     };
 
@@ -654,7 +670,7 @@ export function useModelReport({
     const deadline = setTimeout(() => {
       if (!active()) return;
       // A stream that has delivered its report and does not close is let go, not reported as a failure.
-      if (!settled) fail();
+      if (!settled) fail("timeout");
       controller.abort();
     }, REPORT_DEADLINE_MS);
 
@@ -684,6 +700,15 @@ export function useModelReport({
     baseKey,
   ]);
 
+  // 2-B5-04: "Try again". The key's request is over and the report was never cached, so the only thing in the
+  // way of asking again is the guard that stops the same key being asked twice; clear it and the result and let
+  // the request effect run once more.
+  const retry = useCallback(() => {
+    finishedKey.current = null;
+    setResult(null);
+    setReleased((n) => n + 1);
+  }, []);
+
   const settled = result?.key === reportKey ? result : null;
   const report = cached ?? settled?.report ?? null;
   // P10-41: the page's wait, said only while it is waiting: no report yet, and a request for this
@@ -693,7 +718,10 @@ export function useModelReport({
     report,
     stage,
     failed: Boolean(settled?.failed),
+    ...(settled?.failureReason ? { failureReason: settled.failureReason } : {}),
+    retry,
     fresh: !cached && settled?.report != null,
     reportKey,
+    questionsSent: requestQuestions.length > 0,
   };
 }

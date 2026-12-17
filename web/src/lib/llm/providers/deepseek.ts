@@ -14,6 +14,7 @@ import type {
 } from "./types";
 import { DIGEST_SYSTEM_PROMPT, buildUserPrompt, safeParseDigest } from "./types";
 import { logLlmUsage, now } from "../usage-log";
+import { attemptTimeoutMs, outcomeLabel } from "../call-budget";
 import { EmptyAnswerError } from "./empty-answer";
 import { PROVIDER_MODELS } from "../provider-models";
 
@@ -58,6 +59,7 @@ async function callDeepseekChat(args: {
     jsonMode = true,
   } = args;
 
+  const timeoutMs = attemptTimeoutMs(20000);
   const started = now();
   const res = await fetch(DEEPSEEK_CHAT_API, {
     method: "POST",
@@ -75,12 +77,16 @@ async function callDeepseekChat(args: {
       thinking: { type: "disabled" },
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
     }),
-    signal: AbortSignal.timeout(20000),
+    // 2-B5-03: the cap outside a request budget; inside one, what the budget leaves.
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
+  }).catch((err: unknown) => {
+    logLlmUsage({ provider: "deepseek", model, latencyMs: now() - started, ok: false, outcome: outcomeLabel(err) });
+    throw err;
   });
 
   if (!res.ok) {
-    logLlmUsage({ provider: "deepseek", model, latencyMs: now() - started, ok: false });
+    logLlmUsage({ provider: "deepseek", model, latencyMs: now() - started, ok: false, outcome: `http ${res.status}` });
     const detail = await res.text().catch(() => "");
     throw new Error(`DeepSeek API error ${res.status}: ${detail.slice(0, 400)}`);
   }

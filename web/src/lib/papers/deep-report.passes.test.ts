@@ -635,7 +635,11 @@ describe("Pass 2 asks for answers only when the reader asked (§1g.3)", () => {
         ...JSON.parse(PASS2_REPLY),
         forYourQuestions: [
           {
-            question: "the model's own wording",
+            // Re-aimed 2026-12-14 (safe question matching): this copy shared no
+            // word with the question and was kept only by its position, which no
+            // longer places a copy that matches nothing. The model's own small
+            // change to the question still comes back as the request's text.
+            question: "Does the cracking rise with charge rate",
             verdict: "answered",
             answers: [
               { text: "Yes, in every cell.", evidence: SENT.results, sectionId: "s2" },

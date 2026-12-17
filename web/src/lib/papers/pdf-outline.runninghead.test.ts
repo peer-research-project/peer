@@ -210,7 +210,9 @@ describe("furnitureOf — a foot whose folio alternates sides is one foot (P12-9
       ...Array.from({ length: 9 }, (_, i) => textPage(i + 1)).flat(),
       ...Array.from({ length: 12 }, (_, i) => figurePage(i + 10)).flat(),
     ];
-    for (let page = 1; page <= 3; page += 1) lines.push(line(`${FOOT} | ${340 + page}`, { page, y: 40 }));
+    // Round 5 item 2 (C-5b): the numbers here do not count up with the pages (a folio that does is a head on its own,
+    // `foliedHeadsOf`), so only the share of pages is under test.
+    for (let page = 1; page <= 3; page += 1) lines.push(line(`${FOOT} | ${340 + page * 3}`, { page, y: 40 }));
     expect(furnitureOf(lines, 21).size).toBe(0);
   });
 
@@ -224,8 +226,9 @@ describe("furnitureOf — a foot whose folio alternates sides is one foot (P12-9
   it("keeps two different feet apart: the folio is not what is compared", () => {
     // A journal's foot on the odd pages and a preprint stamp on the even ones are two feet, each on 4 of 12 pages.
     const lines = Array.from({ length: 12 }, (_, i) => textPage(i + 1)).flat();
-    for (const page of [1, 3, 5, 7]) lines.push(line(`${FOOT} | ${340 + page}`, { page, y: 40 }));
-    for (const page of [2, 4, 6, 8]) lines.push(line(`${340 + page} | Invented Preprint Server, not peer reviewed`, { page, y: 40 }));
+    // Round 5 item 2 (C-5b): numbers that do not count up with the pages, as `foliedHeadsOf` would take a folio that does.
+    for (const page of [1, 3, 5, 7]) lines.push(line(`${FOOT} | ${340 + page * 3}`, { page, y: 40 }));
+    for (const page of [2, 4, 6, 8]) lines.push(line(`${340 + page * 3} | Invented Preprint Server, not peer reviewed`, { page, y: 40 }));
     expect(furnitureOf(lines, 12).size).toBe(0);
   });
 

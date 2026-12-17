@@ -223,7 +223,7 @@ describe("ReadingMapView — the route (P1-05)", () => {
   it("states the facts beside a tinted row — tier and counts, as the reader typed the terms — and 'not mentioned' for the rest", () => {
     const html = render({ route });
 
-    expect(factText(rowOf(html, "1 Introduction"))).toBe(`${ROUTE.tiers.strong} · mentions LCO ×3, H1-3 ×3, creep ×2`);
+    expect(factText(rowOf(html, "1 Introduction"))).toBe(`${ROUTE.tiers.strong} · ${ROUTE.keyword} · mentions LCO ×3, H1-3 ×3, creep ×2`);
     // P10-06 (re-aimed, §1c): the faintest tier states no tier word, only the counts.
     expect(factText(rowOf(html, "2.1 Samples"))).toBe("mentions samples ×1");
     expect(rowOf(html, "2.1 Samples")).not.toContain(`${ROUTE.tiers.faint} ·`);

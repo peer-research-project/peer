@@ -1,6 +1,6 @@
 // P12-67 (§1h.439): the ligatures a PDF's font stores as private-use glyphs read as letters again.
 //
-// A paper whose font sets fi / fl / ff / ffi / ffl (and ft, fb, fh, fj, fk, fft, ffb, ffh) as glyphs with no Unicode
+// A paper whose font sets fi / fl / ff / ffi / ffl (and ft, fb, fh, fj, fk, fft, ffb, ffh, and ti) as glyphs with no Unicode
 // mapping comes out of pdf.js with a private-use character (U+E000–U+F8FF) in their place: "in\uE104uence",
 // "\uE103gure", "di\uE09Derent". The code is the font's own — the same glyph is a different code in another font, and
 // nothing in the file says which ligature a code is. The paper does: it prints "figure" and "first" in other places,
@@ -20,8 +20,10 @@ const WORD = /[\p{L}\p{M}\uE000-\uF8FF]+/gu;
 const LETTER = /\p{L}/u;
 
 /** The letters a code may stand for, in the order they are counted: the five every font has, then the others a font
- *  may set as one glyph. */
-export const LIGATURE_CANDIDATES = ["fi", "fl", "ff", "ffi", "ffl", "ft", "fb", "fh", "fj", "fk", "fft", "ffb", "ffh"] as const;
+ *  may set as one glyph. "ti" (ruling 31) is the last: a font that sets it leaves no plain "ti" word to vote with, so
+ *  it is settled by the list below. "tt", "ct" and "st" are not candidates: no paper of the corpus showed one, and
+ *  they collide with plain words ("still" / "till"). A ligature joins only when the vote can prove it. */
+export const LIGATURE_CANDIDATES = ["fi", "fl", "ff", "ffi", "ffl", "ft", "fb", "fh", "fj", "fk", "fft", "ffb", "ffh", "ti"] as const;
 /** A code's ligature must be confirmed by at least this many different words… */
 const MIN_CONFIRMING_WORDS = 2;
 /** …and by at least this many times as many as the runner-up. */
@@ -73,6 +75,54 @@ export const LIGATURE_WORDS: readonly string[] = `
     offtake offtakes
     offbeat offboard
     offhand offhanded
+    time times timing timely sometime sometimes meantime lifetime lifetimes overtime title titles titled
+    subtitle entitled tier tiers action actions active actively activity activities activate activated
+    activation reaction reactions reactive reactivity interaction interactions interactive transaction inactive
+    radioactive bioactive extraction extracting attractive attraction abstraction contraction subtraction
+    fraction fractions fractional traction retraction practical practically practice practices practiced
+    practitioner positive positively positivity negative negatively negativity relative relatively relativity
+    native alternative alternatives alternatively cumulative derivative derivatives derivation representative
+    narrative qualitative qualitatively quantitative quantitatively comparative comparatively collective
+    collectively objective objectives subjective selective selectively selectivity
+    respective respectively perspective perspectives prospective retrospective constructive destructive
+    instructive productive productivity conductive conductivity superconductive superconductivity repetitive
+    competitive sensitive sensitivity insensitive cognitive primitive exhaustive consecutive executive
+    initiative intuitive preservative conservative administrative operative cooperative innovative generative
+    regenerative corrective prismatic automatic automatically automation systematic systematically dramatic
+    dramatically aromatic kinetic kinetics magnetic electrostatic static statics statistic statistics
+    statistical statistically article articles particle particles particular particularly particulate
+    participate participated participation participant participants partial partially potential potentials
+    potentially essential essentially substantial substantially initial initially confidential
+    sequential sequentially preferential residential influential credential spatial spatially martial
+    nation national nationally nations international internationally notation rotation rotational rotating
+    station stationary stations position positions positioned positioning addition additions additional
+    additionally condition conditions conditioned conditional conditionally ambition tradition traditions
+    traditional traditionally edition editions competition definitions composition compositions
+    decomposition disposition exposition imposition opposition repetition recognition nutrition ignition
+    petition partition partitions partitioned function functions functional functionally functionality
+    dysfunction junction junctions conjunction distinction distinctions distinctive distinctly extinction
+    extinct instinct solution solutions resolution evolution evolutionary revolution revolutionary dissolution
+    pollution contribution contributions distribution distributions attribution constitution institution
+    institutions substitution execution circulation population populations stimulation simulation simulations
+    formulation regulation regulations calculation calculations relation relations relational relationship
+    relationships correlation correlations variation variations deviation observation observations conservation
+    preservation reservation transformation transformations information deformation
+    formation formations operation operations cooperation corporation incorporation separation preparation
+    integration migration navigation investigation investigations mitigation obligation delegation negation
+    negotiation description descriptions prescription subscription inscription conception perception deception
+    exception exceptions exceptional exceptionally reception interception detection direction directions
+    directional correction corrections selection selections protection infection connection
+    connections section sections intersection question questions suggestion suggestions digestion mention
+    mentioned attention intention invention inventions prevention convention conventional intervention retention
+    detention motion motions emotion emotional promotion portion portions proportion proportional caution
+    cautious ambitious fictitious plastic plastics plasticity elastic elasticity chaotic exotic erratic tissue
+    tissues quantity quantities quantify quantified abilities utility utilities utilize
+    utilization utilized entity entities identity identities identify densities
+    intensities capacities velocities gravitational stabilities rationality versatile volatile volatility
+    attitude altitude latitude multitude gratitude estimate estimated estimates estimation initiate initiated
+    initiation entire entirely notion notions cation cations ration rational rationale ratio ratios patient
+    patients patience scientist scientists optimization optimized optimize optimal optimum optimally
+    stratification stratified
 `
   .trim()
   .split(/\s+/);
@@ -147,7 +197,7 @@ function soleCode(word: string): string | null {
  * - A code that stands alone (a bullet, a mark between spaces: no letter in its run) is not in any word and is never
  *   learned, so it cannot be "confirmed" by a paper that happens to print the word "fi".
  */
-export function learnLigatures(texts: Iterable<string>): Map<string, string> {
+export function learnLigatures(texts: Iterable<string>, families?: ReadonlyMap<string, string>): Map<string, string> {
   const learned = new Map<string, string>();
   const list = Array.from(texts).filter((text) => typeof text === "string" && text !== "");
   if (!list.some((text) => PRIVATE_USE.test(text))) return learned;
@@ -174,7 +224,40 @@ export function learnLigatures(texts: Iterable<string>): Map<string, string> {
       settle(code, words, (word) => plain.has(word)) ?? settle(code, words, (word) => plain.has(word) || isCommonWord(word));
     if (ligature !== null) learned.set(code, ligature);
   }
+  if (families && families.size > 0) borrowFromSiblings(learned, broken, families, (word) => plain.has(word) || isCommonWord(word));
   return learned;
+}
+
+/**
+ * Ruling 23 (N5): a code of a bold heading font may have a single word to vote with ("diffraction"), too few for the
+ * vote, while the same code in the body font is settled by dozens. The characters of one family are the same code in
+ * different fonts (`families`, from the font repair); a character the vote left open takes the reading its family's
+ * settled characters agree on, but only when EVERY word it stands in is a word the paper prints plainly or a common
+ * one with that reading. One sibling reading, all words valid, or nothing: a different encoding in another font
+ * cannot slip a wrong ligature in.
+ */
+function borrowFromSiblings(
+  learned: Map<string, string>,
+  broken: ReadonlyMap<string, Set<string>>,
+  families: ReadonlyMap<string, string>,
+  known: (word: string) => boolean,
+): void {
+  const settled = new Map<string, Set<string>>();
+  for (const [code, ligature] of learned) {
+    const family = families.get(code);
+    if (family === undefined) continue;
+    const set = settled.get(family) ?? new Set<string>();
+    set.add(ligature);
+    settled.set(family, set);
+  }
+  for (const [code, words] of broken) {
+    const family = families.get(code);
+    if (learned.has(code) || family === undefined) continue;
+    const readings = settled.get(family);
+    if (!readings || readings.size !== 1) continue;
+    const [ligature] = [...readings] as [string];
+    if (words.size > 0 && [...words].every((word) => known(word.split(code).join(ligature)))) learned.set(code, ligature);
+  }
 }
 
 /**
@@ -206,7 +289,7 @@ export interface LigatureText {
  * The equations are left out on purpose: a math font reuses the private-use area for symbols that are not
  * ligatures, and what an equation prints is not a word the paper prints elsewhere.
  */
-export function restoreLigatures<T extends LigatureText>(doc: T): T {
+export function restoreLigatures<T extends LigatureText>(doc: T, families?: ReadonlyMap<string, string>): T {
   const texts: string[] = [];
   const take = (text: unknown) => {
     if (typeof text === "string" && text !== "") texts.push(text);
@@ -220,7 +303,7 @@ export function restoreLigatures<T extends LigatureText>(doc: T): T {
     take(caption.label);
     take(caption.caption);
   }
-  const learned = learnLigatures(texts);
+  const learned = learnLigatures(texts, families);
   if (learned.size === 0) return doc;
 
   const fix = (text: string | undefined) => (typeof text === "string" ? applyLigatures(text, learned) : text);

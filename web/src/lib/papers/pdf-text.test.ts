@@ -68,6 +68,50 @@ describe("tryExtractPdfText — section ids and pages (P0-01)", () => {
   });
 });
 
+// Contract C2 (G2): a numbered display equation carries the page it is printed on and a box in the PDF's RAW user space
+// (y grows up, as pdf.js reports it): the gap between the prose line above and the prose line below it.
+describe("tryExtractPdfText — an equation's page and box (contract C2)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("gives the equation its page and a box between the prose above and the prose below, with the number inside it", async () => {
+    const bytes = minimalPdf([
+      [
+        ["1 Introduction", 72, 80, 14, true],
+        ...prose(
+          [
+            "Every paper is a haystack and the reader is looking for a few needles in it.",
+            "Without a map, the only strategy is to read everything from the first page.",
+            "We write the rate of the process as the following relation between the terms:",
+          ],
+          100,
+        ),
+        // the equation (baseline at 842 - 200 = 642) and its number, a run of its own at the margin
+        ["E = m c^2 + x - y", 200, 200, 11],
+        ["(1)", 500, 200, 11],
+        ...prose(["where the symbols are those of the first page, as the map explains it to the reader."], 232),
+      ],
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array(bytes), { status: 200, headers: { "content-type": "application/pdf" } })),
+    );
+
+    const result = await tryExtractPdfText("https://example.org/c2-equation-box.pdf");
+
+    const equation = result.doc?.equations?.[0];
+    expect(equation?.number).toBe("(1)");
+    expect(equation?.page).toBe(1);
+    const [x0, y0, x1, y1] = equation?.box ?? [0, 0, 0, 0];
+    // raw user space: the baseline is at 842 - 200 = 642; the prose above stands at 842 - 128 = 714, the prose below at 842 - 232 = 610
+    expect(y0).toBeLessThan(642);
+    expect(y1).toBeGreaterThan(642);
+    expect(y1).toBeLessThan(714);
+    expect(y0).toBeGreaterThan(610);
+    expect(x0).toBeLessThanOrEqual(200);
+    expect(x1).toBeGreaterThanOrEqual(500);
+  });
+});
+
 describe("tryExtractPdfText", () => {
   beforeEach(() => {
     vi.stubGlobal(

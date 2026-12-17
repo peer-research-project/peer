@@ -88,6 +88,11 @@
 }
 .reader-equation-formula .katex-display { margin: 0; }
 .reader-equation-plain { display: block; white-space: pre-wrap; font: 1em/1.6 var(--font-reading); }
+.reader-equation-picture .reader-equation-scroll { padding: 10px 4px 6px; text-align: center; }
+.reader-equation-image { display: inline-block; max-width: 100%; height: auto; background: #fff; border-radius: 6px; }
+.reader-equation-missing { margin: 10px 0 4px; color: var(--color-text-muted); font: 500 13px/1.4 var(--font-sans); }
+.reader-equation-textlayer { margin-top: 8px; color: var(--color-text-muted); font: 500 12px/1.4 var(--font-sans); }
+.reader-equation-textlayer summary { cursor: pointer; }
 .reader-equation-status {
   position: absolute;
   right: 18px;

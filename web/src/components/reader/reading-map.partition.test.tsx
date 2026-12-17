@@ -302,7 +302,8 @@ describe("ReadingMapView — a group row is marked from its paragraphs (B §4)",
     const results = rowOf(html, "Results");
 
     expect(results).toContain('data-route="strong"');
-    expect(factText(results)).toBe("strongest · mentions lattice ×2, quillwort ×2, crack ×1");
+    // 2-B6-02: a lit Tier 0 row says it is a keyword match (the short form of `ROUTE.keywordFull`).
+    expect(factText(results)).toBe("strongest · keyword match · mentions lattice ×2, quillwort ×2, crack ×1");
     expect(results).toContain("strongest");
     const line = results.slice(results.indexOf('href="#paper-section-0-p12"') - 80);
     expect(line).toContain('data-route="strong"');

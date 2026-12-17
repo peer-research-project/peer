@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { DIGEST_SYSTEM_PROMPT, buildUserPrompt, safeParseDigest } from "./types";
 import { logLlmUsage, now } from "../usage-log";
+import { attemptTimeoutMs, outcomeLabel } from "../call-budget";
 import { EmptyAnswerError } from "./empty-answer";
 import { PROVIDER_MODELS } from "../provider-models";
 
@@ -67,6 +68,7 @@ async function callOpenAIChat(args: {
           })),
         ];
 
+  const timeoutMs = attemptTimeoutMs(15000);
   const started = now();
   const res = await fetch(OPENAI_CHAT_API, {
     method: "POST",
@@ -84,12 +86,16 @@ async function callOpenAIChat(args: {
       reasoning_effort: "none",
       response_format: { type: "json_object" },
     }),
-    signal: AbortSignal.timeout(15000),
+    // 2-B5-03: the cap outside a request budget; inside one, what the budget leaves.
+    signal: AbortSignal.timeout(timeoutMs),
     cache: "no-store",
+  }).catch((err: unknown) => {
+    logLlmUsage({ provider: "openai", model, latencyMs: now() - started, ok: false, outcome: outcomeLabel(err) });
+    throw err;
   });
 
   if (!res.ok) {
-    logLlmUsage({ provider: "openai", model, latencyMs: now() - started, ok: false });
+    logLlmUsage({ provider: "openai", model, latencyMs: now() - started, ok: false, outcome: `http ${res.status}` });
     const detail = await res.text().catch(() => "");
     throw new Error(`OpenAI API error ${res.status}: ${detail.slice(0, 400)}`);
   }

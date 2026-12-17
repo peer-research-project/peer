@@ -297,6 +297,8 @@ async function handleUpload(req: Request, staged: StagedRef): Promise<Response> 
     pageCount: doc?.pageCount,
     // P7-18 (F1): the abstract's whole sentences, up to 1,200 characters — it was the first 400,
     // cut inside a word.
+    // Ruling 32 (round 7): the stored line stays capped (it is the card's line and the model's abstract); the reading page sets the
+    // document's whole abstract itself (`wholeAbstractOf`), so nothing is lost and the stored shape is unchanged.
     summaryIntro: abstractSection ? abstractLine(abstractSection.text) : undefined,
     uploadedAt: new Date().toISOString(),
     // A2-02 (2-05): "empty" covers both a failed extraction (`doc` is

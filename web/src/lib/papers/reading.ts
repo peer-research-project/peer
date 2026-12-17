@@ -18,8 +18,10 @@ import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { fingerprintReadingSource } from "./reading-source";
 import type { ExtractedFigureCaption, ExtractedTable } from "./html-text";
 import type { ExtractedDocument } from "./html-text";
+import type { ReportFailureReason } from "./report";
 import type { FullTextResult } from "./full-text";
 import type { SourceLink } from "./source-links";
+import { bareUploadId } from "./upload-id";
 import { readableSections, readingMapOf, type ReadingMap } from "./reading-map";
 import {
   QUANTITY_STRICT,
@@ -170,7 +172,12 @@ export interface PaperReading {
    * map. Read again once.
    */
   // P12-28: discard derived figure URLs and dimensions made by the old caption pairing.
-  version: 20;
+  // 20 → 21 (PDF garbled text, round 3): equations gain `page`/`box`/`imageUrl`/`ocrText`, the reading gains
+  // `originalPages` and `textQuality`, and a PDF's text and headings are read anew; a reading cached under 20 has none
+  // of them and the old wrong characters. Read again once.
+  // 21 → 22 (PDF garbled text, round 7): the reading gains `references` (the reference list, kept apart from the
+  // sections) and the whole abstract, and a PDF's headings and equation labels are read anew. Read again once.
+  version: 22;
   sourceFingerprint?: string;
   paperId: string;
   builtAt: string;
@@ -198,6 +205,14 @@ export interface PaperReading {
    * The abstract is not in here — the page sets it above, from the record.
    */
   body: ReadingSection[];
+  /** Ruling 32 (round 7): the reference list, after the last section. Absent when the paper has none the extractor read. */
+  references?: ReadingReferences;
+  /**
+   * E1 (PDF garbled text): present when the reading was built from a PDF whose pages Peer can draw — the id the
+   * `page-image` route is asked with (the upload's, for an attached or uploaded PDF) and the pages it has. The
+   * reader's "Original pages" control is drawn from it and from nothing else.
+   */
+  originalPages?: { paperId: string; pageCount: number };
   /**
    * P1-04 (§1f.12): the paper's shape before reading — sections, roles,
    * minutes, each paragraph's opening — index-aligned with `body`. Absent
@@ -206,6 +221,22 @@ export interface PaperReading {
   map?: ReadingMap;
   omitted: { block: ReadingBlock; reason: OmitReason }[];
   source: { label: ReadingSourceLabel; url: string } | null;
+  /** C1 (M7, E3): how well a PDF's text could be read; copied from the extractor and absent for a clean paper. */
+  textQuality?: { ocrLayer?: boolean; unmappedGlyphs?: number };
+}
+
+/**
+ * Ruling 32 (round 7): the paper's reference list, the last part of the reading. It stands apart from `body` and from
+ * `map`: no reader of those (the question routing, the keyword marks, the "not found" check, the word counts and the
+ * reading time, the model's input) can see it. The reading page sets it after the last section, with a Contents row.
+ */
+export interface ReadingReferences {
+  /** The heading as the paper printed it. */
+  heading: string;
+  /** PDFs only: the page the list opens on. */
+  page?: number;
+  /** One per entry, in the print's order, its number or bracket still in front. */
+  entries: string[];
 }
 
 /** One section of the paper, as the extractor read it. */
@@ -234,6 +265,16 @@ export interface ReadingEquation {
   latex?: string;
   text?: string;
   number?: string;
+  /** C2: for a PDF equation, the page it was printed on and its box there (PDF user space, points, origin bottom
+   *  left). The reader draws the picture `/api/papers/<id>/equation-image?page=<page>&box=<box>` from them, and
+   *  never offers the PDF's text as the equation. Both or neither. */
+  page?: number;
+  box?: [x0: number, y0: number, x1: number, y1: number];
+  /** The route that draws the picture of `box` on `page` (set with them, for a PDF's equation only). */
+  imageUrl?: string;
+  /** The PDF is a scan whose text is an OCR layer (C1 `textQuality.ocrLayer`): its text is a guess, and is only ever
+   *  offered labelled as one. */
+  ocrText?: boolean;
   after: number;
 }
 
@@ -634,6 +675,15 @@ function pickSource(
 // importing each other; re-exported here for any reader of the old names.
 export { readableSections, sectionParagraphs } from "./reading-map";
 
+/** Ruling 32: the list as the reading carries it: the entries the document holds, nothing else of the document. */
+function referencesOfReading(references: NonNullable<ExtractedDocument["references"]>): ReadingReferences {
+  return {
+    heading: references.heading.trim() || "References",
+    ...(typeof references.page === "number" ? { page: references.page } : {}),
+    entries: references.entries.filter((entry) => typeof entry === "string" && entry.trim() !== ""),
+  };
+}
+
 /** The document, split into paragraphs for the page. */
 function readableBody(sections: ReturnType<typeof readableSections>): ReadingSection[] {
   return sections.map(({ id, section, paragraphs, equations, codeBlocks }) => ({
@@ -652,6 +702,33 @@ function readableBody(sections: ReturnType<typeof readableSections>): ReadingSec
  *  It answers a public paper's PDF to anyone and an upload's to its owner only (P9-29). */
 export function pdfFigureUrl(paperId: string, page: number, fig: number | string): string {
   return `/api/papers/${encodeURIComponent(paperId)}/figure-image?page=${page}&fig=${fig}&v=${FIGURE_EXTRACTION_REVISION}`;
+}
+
+/** The most pages the `page-image` route answers (its own ceiling). */
+const MAX_ORIGINAL_PAGES = 300;
+
+/** The route that draws one equation of a PDF: the `box` (PDF user space) on `page`. Same origin and access
+ *  rules as `pdfFigureUrl`; the revision keeps a changed picture from being served from a browser's cache. */
+export function pdfEquationUrl(paperId: string, page: number, box: readonly number[]): string {
+  const round = (n: number) => String(Math.round(n * 100) / 100);
+  return `/api/papers/${encodeURIComponent(paperId)}/equation-image?page=${page}&box=${box.map(round).join(",")}&v=${FIGURE_EXTRACTION_REVISION}`;
+}
+
+/** Gives each PDF equation that has a place on its page the route of its picture (and marks an OCR layer's). */
+export function placeEquationPictures(sections: ReadingSection[], pdf: { paperId: string } | null, ocrLayer: boolean): ReadingSection[] {
+  if (!pdf) return sections;
+  return sections.map((section) =>
+    section.equations && (ocrLayer || section.equations.some((e) => e.page && e.box))
+      ? {
+          ...section,
+          equations: section.equations.map((e) => ({
+            ...e,
+            ...(e.page && e.box ? { imageUrl: pdfEquationUrl(pdf.paperId, e.page, e.box) } : {}),
+            ...(ocrLayer ? { ocrText: true } : {}),
+          })),
+        }
+      : section,
+  );
 }
 
 /** A picture's width or height: a positive whole number of pixels, nothing else. */
@@ -812,26 +889,50 @@ function abstractSentences(text: string): string[] {
  * document's page numbers, which may be another version, or no PDF at all
  * (P9-42, §1h.67). The reading is still the paper's (`paperId`).
  */
+/**
+ * Ruling 32: the abstract the reading page sets. `stored` is the record's abstract line; when the extracted document's own
+ * abstract section starts with it and goes on, that section is the abstract (the line is its first sentences, cut by
+ * `abstractLine` for the feed card). Anything else (a feed paper's own abstract, a document with no abstract section, a
+ * line that is not a prefix of it) keeps the record's text, as it was.
+ */
+export function wholeAbstractOf(stored: string, doc: ExtractedDocument | undefined): string {
+  if (!doc || stored === "") return stored;
+  const section = doc.sections.find((candidate) => candidate.canonical === "abstract");
+  if (!section) return stored;
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const whole = flat(section.text);
+  const line = flat(stored);
+  const head = line.replace(/\u2026$/, "").trimEnd();
+  return head !== "" && whole.length > line.length && whole.startsWith(head) ? whole : stored;
+}
+
 export function buildReading(
   paper: Paper,
   fullText: FullTextResult | null,
   now: Date = new Date(),
   options: { figuresFrom?: string } = {},
 ): PaperReading {
-  const intro = paper.summaryIntro?.trim() ?? "";
+  const doc = fullText?.status === "ok" ? fullText.doc : undefined;
+  // Ruling 32 (round 7): the reading page shows the whole abstract. An upload keeps only its first 1,200 characters, cut
+  // at a sentence's end, as the abstract line of its feed card (`abstractLine`); the reading has the paper's own text.
+  const intro = wholeAbstractOf(paper.summaryIntro?.trim() ?? "", doc);
   const discussion = paper.summaryResultDiscussion?.trim() ?? "";
   const sentences = abstractSentences([intro, discussion].filter(Boolean).join("\n\n"));
   const introCount = intro ? abstractSentences(intro).length : 0;
   const marks = pickSkimMarks(sentences);
 
   const provenance = buildProvenance(paper, sentences, fullText);
-  const doc = fullText?.status === "ok" ? fullText.doc : undefined;
 
   // One split of the document for both the body and its map (§1f.1), so
   // map row k is body section k.
   const rendered = doc ? readableSections(doc) : [];
+  const pdfIdentity = doc?.source === "pdf" ? { paperId: options.figuresFrom || paper.id } : null;
   const body = doc
-    ? placeFigures(readableBody(rendered), doc.figureCaptions, doc.source === "pdf" ? { paperId: options.figuresFrom || paper.id } : null)
+    ? placeEquationPictures(
+        placeFigures(readableBody(rendered), doc.figureCaptions, pdfIdentity),
+        pdfIdentity,
+        doc.textQuality?.ocrLayer === true,
+      )
     : [];
   // P1-04 (§1f.12): the map is computed here, where the document is — the
   // browser never holds it — and only when there is a body to map.
@@ -868,7 +969,7 @@ export function buildReading(
   omitted.push({ block: "nextStep", reason: "needs_key" });
 
   return {
-    version: 20,
+    version: 22,
     sourceFingerprint: fingerprintReadingSource(paper),
     paperId: paper.id,
     builtAt: now.toISOString(),
@@ -878,9 +979,14 @@ export function buildReading(
     method,
     caveats,
     body,
+    ...(doc?.references && body.length > 0 ? { references: referencesOfReading(doc.references) } : {}),
+    ...(pdfIdentity && bareUploadId(pdfIdentity.paperId) && doc?.pageCount && doc.pageCount > 0
+      ? { originalPages: { paperId: pdfIdentity.paperId, pageCount: Math.min(doc.pageCount, MAX_ORIGINAL_PAGES) } }
+      : {}),
     ...(map ? { map } : {}),
     omitted,
     source: pickSource(paper, fullText),
+    ...(doc?.textQuality ? { textQuality: doc.textQuality } : {}),
   };
 }
 
@@ -965,6 +1071,17 @@ const PROFILE_EMPTY =
   "Add your current project in Profile and Peer will relate this paper to it.";
 const MODEL_FAILED =
   "Your model could not finish; what is below is the paper's own text.";
+/**
+ * 2-B5-01: the one line a failed model run says when the cause is known. A report cached before the cause was
+ * recorded has none, and says `MODEL_FAILED` as it always did. Never a guess: the cause is what the server or the
+ * page saw.
+ */
+export const MODEL_FAILED_BY: Record<ReportFailureReason, string> = {
+  timeout: "Your model took too long on this paper and could not finish. Nothing was lost; what is below is the paper's own text.",
+  provider_error: "Your model's service sent an error and it could not finish. This is usually temporary; what is below is the paper's own text.",
+  bad_reply: "Your model answered in a form Peer could not read, so it could not finish; what is below is the paper's own text.",
+  stream_error: "The connection broke before your model could finish; what is below is the paper's own text.",
+};
 
 /** "Findings, method and caveats are below." */
 function presentSentence(reading: PaperReading): string {
@@ -1169,14 +1286,14 @@ function modelSentence(reading: PaperReading, report: AvailabilityReport): strin
  * not on a key. Absent or false, every sentence is as it was.
  */
 export function describeAvailability(input: AvailabilityInput): string[] {
-  const { reading, report, providerConfigured, profileHasProject, modelFailed, keyNeedsSignIn = false } = input;
+  const { reading, report, providerConfigured, profileHasProject, modelFailed, keyNeedsSignIn = false, failureReason } = input;
   if (report) {
     const out = [modelSentence(reading, report)];
     if (!profileHasProject) out.push(PROFILE_EMPTY);
     return out;
   }
   const out = [readingSentence(reading, providerConfigured, keyNeedsSignIn).sentence];
-  if (modelFailed) out.push(MODEL_FAILED);
+  if (modelFailed) out.push(failureReason ? MODEL_FAILED_BY[failureReason] : MODEL_FAILED);
   return out;
 }
 
@@ -1187,6 +1304,8 @@ export interface AvailabilityInput {
   providerConfigured: boolean;
   profileHasProject: boolean;
   modelFailed: boolean;
+  /** 2-B5-01: why the model could not finish, when known. */
+  failureReason?: ReportFailureReason;
   keyNeedsSignIn?: boolean;
 }
 

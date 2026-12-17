@@ -18,7 +18,7 @@
 import { tokenize } from "@/lib/scoring/tokenize";
 import { canonicalize, expandTerm, isGenericTerm, termMatches, termOccurrences } from "@/lib/scoring/term-expand";
 import { parseBlockMarker } from "@/lib/text/math";
-import { headingNumber, numbersHeading, type ExtractedDocument, type ExtractedEquation, type ExtractedSection, type ExtractedCodeBlock } from "./html-text";
+import { headingNumber, isOrdinalHeading, numbersHeading, type ExtractedDocument, type ExtractedEquation, type ExtractedSection, type ExtractedCodeBlock } from "./html-text";
 // Type only: erased at runtime, so `reading.ts` can import this module
 // without the two importing each other.
 import type { ReadingEquation } from "./reading";
@@ -26,6 +26,16 @@ import { inferRoles, unheadedTrunk } from "./reading-roles";
 import { isBoilerplate, scoreSentence, splitSentences } from "./skim";
 
 // ── The body's sections and paragraphs (§1f.1; moved from reading.ts in P1-04) ──
+
+/** C2: an equation's page and box when both are well formed (a whole page number, four finite numbers with the
+ *  box having area); otherwise neither, so the reader never builds a picture address from half a place. */
+function equationPlace(eq: ExtractedEquation): { page: number; box: [number, number, number, number] } | null {
+  const { page, box } = eq;
+  if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return null;
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+  if (!(box[2] > box[0] && box[3] > box[1])) return null;
+  return { page, box: [box[0], box[1], box[2], box[3]] };
+}
 
 /**
  * One section's text, split into the paragraphs the page renders.
@@ -61,11 +71,14 @@ export function sectionParagraphs(
     const k = parseBlockMarker(para);
     if (k !== null) {
       const eq = lifted[k];
-      if (eq && (eq.latex || eq.text)) {
+      const place = eq ? equationPlace(eq) : null;
+      // An equation with a place on its page is kept even with no text: the picture is its view.
+      if (eq && (eq.latex || eq.text || place)) {
         equations.push({
           ...(eq.latex ? { latex: eq.latex } : {}),
           ...(eq.text ? { text: eq.text } : {}),
           ...(eq.number ? { number: eq.number } : {}),
+          ...(place ?? {}),
           after: paragraphs.length - 1,
         });
       }
@@ -112,7 +125,10 @@ export function readableSections(doc: ExtractedDocument): ReadableSection[] {
       const next = doc.sections[index + 1];
       // P12-75: an unnumbered part heading that holds only its sub-headings ("Methods") is a group row as a numbered one is.
       const heads = section.level === 1 && next?.level === 2;
-      if (!heads && (!next || !numbersHeading(section.heading, next.heading))) return;
+      // Ruling 22 (A4 N1): a scan's empty sub-heading kept as a group row by the outline, with a heading right after it,
+      // is a row of the map: the print sets it above the heading it introduces.
+      const group = section.group === true && next !== undefined;
+      if (!heads && !group && (!next || !numbersHeading(section.heading, next.heading))) return;
     }
     out.push({ id: section.id ?? `s${index}`, section, paragraphs, equations, ...(codeBlocks ? { codeBlocks } : {}) });
   });
@@ -290,11 +306,20 @@ export function readingMapOf(rendered: readonly ReadableSection[]): ReadingMap {
   // P10-04: the rows still open above this one — each with the level it was given — so the nearest
   // shallower row before a row is its parent.
   const open: Array<{ id: string; level: 1 | 2 | 3 }> = [];
+  // 2-B7-02: the level of the latest numbered heading, which a "(1)" heading under it sits one level below.
+  let numberedLevel: 1 | 2 | 3 | null = null;
+  // Ruling 22: the level of the scan group row just before this one, if the row before is one.
+  let groupAbove: 1 | 2 | 3 | null = null;
   const sections = rendered.map(({ id, section, paragraphs }): ReadingMapSection => {
     const words = paragraphs.reduce((sum, paragraph) => sum + wordCount(paragraph), 0);
     totalWords += words;
     // P12-75: an unnumbered part heading and its sub-headings carry the depth the outline gave them.
-    const level = section.level ?? levelOf(section.heading);
+    let level = section.level ?? levelOf(section.heading, numberedLevel);
+    if (section.level === undefined && headingNumber(section.heading ?? "") !== null) numberedLevel = level;
+    // Ruling 22: the heading right after a scan group row, at the group's own level, is set one step deeper in the
+    // print (the group is the italic title, the next line its first sub-heading): it is the group's child.
+    if (groupAbove !== null && level === groupAbove && level < 3) level = (level + 1) as 2 | 3;
+    groupAbove = section.group === true && paragraphs.length === 0 ? level : null;
     while (open.length > 0 && open[open.length - 1].level >= level) open.pop();
     const parentId = open[open.length - 1]?.id;
     open.push({ id, level });
@@ -318,7 +343,9 @@ export function readingMapOf(rendered: readonly ReadableSection[]): ReadingMap {
 }
 
 /** P10-04: a heading's level — the parts of its number ("2." 1, "2.1" 2, "2.1.1" 3, deeper 3); no number, 1. */
-function levelOf(heading: string): 1 | 2 | 3 {
+function levelOf(heading: string, under: 1 | 2 | 3 | null = null): 1 | 2 | 3 {
+  // 2-B7-02: "(1)", "(a)", "(iv)" is a child of the nearest numbered heading above it.
+  if (under !== null && isOrdinalHeading(heading)) return Math.min(3, under + 1) as 2 | 3;
   const number = headingNumber(heading);
   const depth = number ? number.split(".").length : 1;
   return depth >= 3 ? 3 : depth === 2 ? 2 : 1;
@@ -1045,6 +1072,14 @@ function keepRoleSlot(
   tiers[pick] = "strong";
 }
 
+/** 2-B6-02: each question route's section scores (the number the tiers were graded from), keyed by section id. Weakly held. */
+const routeScores = new WeakMap<object, Readonly<Record<string, number>>>();
+
+/** The scores `routeQuestion` graded `entry` from, by section id; undefined for a route not made by it (a gist, a hand-built one). */
+export function routeScoresOf(entry: object): Readonly<Record<string, number>> | undefined {
+  return routeScores.get(entry);
+}
+
 /** One question through the paper: the whole body is read for it, and for it alone. */
 function routeQuestion(map: ReadingMap, sections: RouteBody, question: string): QuestionRoute {
   const terms = specificTerms(question);
@@ -1113,7 +1148,15 @@ function routeQuestion(map: ReadingMap, sections: RouteBody, question: string): 
   rows.forEach((row, k) => {
     result[row.id] = { ...routed[k].section, tier: tiers[k], ...(isGroup[k] ? { group: true as const } : {}) };
   });
-  return { question, vague: false, sections: result };
+  const route: QuestionRoute = { question, vague: false, sections: result };
+  // 2-B6-02: the scores behind the tiers, kept beside the route (never in it: the route's shape and what the model is sent are as
+  // they were) for the display rule that decides which rows may look strongest (`route-display.ts`).
+  const kept: Record<string, number> = {};
+  rows.forEach((row, k) => {
+    kept[row.id] = scores[k];
+  });
+  routeScores.set(route, kept);
+  return route;
 }
 
 function routeResult(byQuestion: QuestionRoute[]): RouteResult {

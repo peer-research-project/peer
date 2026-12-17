@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveProvider } from "@/lib/llm/providers/registry";
 import { reportModelTier } from "@/lib/llm/provider-models";
+import { failureOf, outcomeLabel, runWithCallBudget } from "@/lib/llm/call-budget";
 import type { DigestProvider, ProviderOverrideConfig } from "@/lib/llm/providers/types";
 import {
   emptyReport,
@@ -8,6 +9,7 @@ import {
   withoutFigures,
   type PaperReport,
   type PaperReportRequest,
+  type ReportFailureReason,
   reviewPaperLabel,
 } from "@/lib/papers/report";
 import { verifyReportEvidence } from "@/lib/papers/evidence";
@@ -246,7 +248,7 @@ async function generateShallowReport(
       tier: reportModelTier(),
     });
     const parsed = parseJsonObject(raw);
-    if (!parsed) return emptyReport("fallback");
+    if (!parsed) return emptyReport("fallback", "bad_reply");
 
     // Abstract-tier fields only: limitations and a next step need the full
     // text, and the prompt says so; anything volunteered is not kept. No
@@ -278,7 +280,7 @@ async function generateShallowReport(
   } catch (err) {
     // The error's kind only: a provider's message may echo the prompt, which carries the reader's project text.
     console.error("[papers/report] shallow generation failed:", err instanceof Error ? err.name : typeof err);
-    return emptyReport("fallback");
+    return emptyReport("fallback", failureOf(err));
   }
 }
 
@@ -493,6 +495,7 @@ function streamReport(
           label: "Writing the report",
           pct: 75,
         });
+        let deepFailure: ReportFailureReason | undefined;
         const deep = await generateDeepReport({
           paper: body.paper,
           contextHint: body.contextHint,
@@ -500,12 +503,17 @@ function streamReport(
           doc: fullText.doc,
           provider,
           questions: body.questions,
+          onFailure: (reason) => {
+            deepFailure = reason;
+          },
         });
 
         if (!deep) {
           const shallow = await generateShallowReport(body, body.llmOverride);
           finish({
             ...shallow,
+            // 2-B5-01: the first thing that failed is the cause the reader is told.
+            ...(shallow.noLlm && (deepFailure ?? shallow.failureReason) ? { failureReason: deepFailure ?? shallow.failureReason } : {}),
             paywallNotice:
               (shallow.noLlm ? "Peer downloaded the paper but the deep-read step failed; no report was generated." : "Peer downloaded the paper but the deep-read step failed. Showing an abstract-only report instead."),
           });
@@ -545,9 +553,11 @@ function streamReport(
         // The error's kind only (see the shallow path): the deep prompts carry the paper's text and the questions.
         console.error("[papers/report] streaming flow failed:", err instanceof Error ? err.name : typeof err);
         try {
+          const label = outcomeLabel(err);
           send({
             type: "error",
             message: "Peer could not finish the report stream.",
+            reason: label === "timeout" || label === "budget-spent" ? "timeout" : label.startsWith("http") ? "provider_error" : "stream_error",
           });
         } catch {
           // The reader may have disconnected; there is nothing left to send.
@@ -674,6 +684,7 @@ async function handlePost(req: NextRequest) {
       // figure pool concurrently with report generation instead of after it.
       // (captions come from the same fetched doc; the pool supplies the actual
       // high-quality image URLs — PDF-rendered when available, HTML otherwise.)
+      let deepFailure: ReportFailureReason | undefined;
       const [deep, figurePool] = await Promise.all([
         generateDeepReport({
           paper: body.paper,
@@ -682,6 +693,9 @@ async function handlePost(req: NextRequest) {
           doc: fullText.doc,
           provider,
           questions: body.questions,
+          onFailure: (reason) => {
+            deepFailure = reason;
+          },
         }),
         getFigurePool({
           itemId: body.paper.fullTextUploadId ?? body.paper.id,
@@ -697,6 +711,7 @@ async function handlePost(req: NextRequest) {
         const shallow = await generateShallowReport(body, body.llmOverride);
         return NextResponse.json({
           ...shallow,
+          ...(shallow.noLlm && (deepFailure ?? shallow.failureReason) ? { failureReason: deepFailure ?? shallow.failureReason } : {}),
           paywallNotice:
             (shallow.noLlm ? "Peer downloaded the paper but the deep-read step failed; no report was generated." : "Peer downloaded the paper but the deep-read step failed. Showing an abstract-only report instead."),
         });
@@ -722,7 +737,8 @@ async function handlePost(req: NextRequest) {
     } catch (err) {
       // The error's kind only (see the shallow path).
       console.error("[papers/report] deep flow failed:", err instanceof Error ? err.name : typeof err);
-      return NextResponse.json(await generateShallowReport(body, body.llmOverride));
+      const shallow = await generateShallowReport(body, body.llmOverride);
+      return NextResponse.json(shallow.noLlm ? { ...shallow, failureReason: failureOf(err) } : shallow);
     }
   }
 
@@ -731,7 +747,9 @@ async function handlePost(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const response = await handlePost(req);
+  // 2-B5-03: every model call in this request draws on one budget — the route's own limit — so a slow
+  // provider or a long fallback chain can never push the route past its deadline.
+  const response = await runWithCallBudget(maxDuration * 1000, () => handlePost(req));
   const streaming = response.headers.get("content-type")?.includes("ndjson");
   for (const [key, value] of Object.entries(PRIVATE_UPLOAD_HEADERS)) response.headers.set(key, value);
   if (streaming) response.headers.set("Cache-Control", "private, no-store, no-transform");

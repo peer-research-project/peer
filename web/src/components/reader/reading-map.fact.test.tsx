@@ -71,11 +71,14 @@ const classesOf = (tag: string) => (/class="([^"]*)"/.exec(tag)?.[1] ?? "").spli
 
 /** What the fact line says, as `MAP`'s rows have always said it. */
 const SAID: Record<string, string> = {
-  f1: `${ROUTE.tiers.medium} · ${ROUTE.mentions(HITS.f1)}`,
-  f2: `${ROUTE.tiers.strong} · ${ROUTE.mentions(HITS.f2)}`,
+  // 2-B6-02: a lit Tier 0 row (strongest, relevant) says it is a keyword match; background and faint rows do not.
+  f1: `${ROUTE.tiers.medium} · ${ROUTE.keyword} · ${ROUTE.mentions(HITS.f1)}`,
+  // 2-B6-02: a lit Tier 0 row (strongest, relevant) says it is a keyword match; background and faint rows do not.
+  f2: `${ROUTE.tiers.strong} · ${ROUTE.keyword} · ${ROUTE.mentions(HITS.f2)}`,
   f3: `${ROUTE.tiers.background} · ${ROUTE.mentions(HITS.f3)}`,
   f4: ROUTE.mentions(HITS.f4),
-  f5: `${ROUTE.tiers.medium} · ${ROUTE.mentions(HITS.f5)}`,
+  // 2-B6-02: a lit Tier 0 row (strongest, relevant) says it is a keyword match; background and faint rows do not.
+  f5: `${ROUTE.tiers.medium} · ${ROUTE.keyword} · ${ROUTE.mentions(HITS.f5)}`,
 };
 const ROWS = map.sections.map((row) => ({ id: row.id, heading: row.heading, level: row.level ?? 1 }));
 
@@ -180,7 +183,8 @@ describe("a map term and its count never part (P11-35)", () => {
       expect(said, row.heading).not.toMatch(/[\u00a0\u202f\u2007\u2060\u200b\u200c\u200d\ufeff]/);
       expect(ROUTE.mentions(HITS[row.id])).not.toMatch(/[\u00a0\u202f\u2007\u2060\u200b\u200c\u200d\ufeff]/);
     }
-    expect(textOf(factOf("1. INTRODUCTION").inner)).toBe("relevant · mentions growing ×6, LCO ×6, parameter ×4");
+    // 2-B6-02: a lit Tier 0 row says it is a keyword match (the short form of `ROUTE.keywordFull`).
+    expect(textOf(factOf("1. INTRODUCTION").inner)).toBe("relevant · keyword match · mentions growing ×6, LCO ×6, parameter ×4");
     expect(textOf(factOf("3. EXPERIMENTAL").inner)).toBe("mentions film ×2");
   });
 

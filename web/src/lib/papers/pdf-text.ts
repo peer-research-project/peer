@@ -32,6 +32,10 @@ import type { ExtractedDocument, ExtractedSection, ExtractedFigureCaption } from
 import { pictureNumber } from "./reading";
 import { FIGURE_EXTRACTION_REVISION } from "@/lib/figures/figure-revision";
 import { readBoundedResponse } from "./bounded-response";
+import { composeAccents } from "./accent-compose";
+import { markControlGlyphs } from "./control-glyphs";
+import { FontRepair, readPageOps, sweepUnlearned, type StrayGlyph } from "./font-repair";
+import { countUnreadable } from "@/lib/text/unreadable";
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_PDF_BYTES = 18_000_000;
@@ -40,6 +44,14 @@ const MAX_PDF_BYTES = 18_000_000;
 // The one page loop below (`readPages`) serves a link and an upload alike.
 const MAX_PDF_PAGES = 100;
 const FETCH_VERSION = "2026-05-01-pdf-text";
+/** M2: the most time the pages' operator lists may take altogether (6-70 ms a page; a 100-page paper stays well under). */
+const OPS_BUDGET_MS = 10_000;
+/** The first pages whose operator list is always read, so a scan is recognised even when its fonts repeat. */
+const OCR_SAMPLE_PAGES = 3;
+/** A PDF is an OCR layer over scans when this share of the pages read are (a lower one when its metadata names a capture program). */
+const OCR_PAGE_SHARE = 0.8;
+const OCR_PAGE_SHARE_WITH_METADATA = 0.5;
+const OCR_PROGRAMS = /capture|ocr|abbyy|import plug-in|readiris|omnipage/i;
 
 export interface PdfTextResult {
   ok: boolean;
@@ -188,13 +200,24 @@ async function infoTitleOf(doc: { getMetadata(): Promise<{ info: unknown }> }): 
 }
 
 /** `readPages`, plus the Info /Title (R-T1) — one open of the PDF for both. */
-async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle?: string }> {
+async function readPdf(
+  bytes: Buffer,
+): Promise<{ pages: PdfPageText[]; infoTitle?: string; repair: FontRepair; ocrLayer: boolean }> {
   // `unpdf` ships pdf.js built for a server runtime: no worker, no canvas,
   // no native code — the only build that runs unchanged in a function.
-  const { getDocumentProxy } = await import("unpdf");
-  const doc = await getDocumentProxy(new Uint8Array(bytes));
-  const pages: PdfPageText[] = [];
+  const { getDocumentProxy, getResolvedPDFJS } = await import("unpdf");
+  // M2: `fontExtraProperties` keeps each font's program, whose glyph names say whether the font has any
+  // Unicode map at all (`font-repair.ts`, layer 0).
+  const doc = await getDocumentProxy(new Uint8Array(bytes), { fontExtraProperties: true } as Parameters<typeof getDocumentProxy>[1]);
+  const OPS = (await getResolvedPDFJS()).OPS;
+  const repair = new FontRepair();
+  const rawItems: PdfPageText["items"][] = [];
   const count = Math.min(doc.numPages, MAX_PDF_PAGES);
+  let opsMs = 0;
+  // 1-B1-05: how many pages show the mark of an OCR layer (a picture of the whole page and invisible text), out of the
+  // pages whose operator list was read and that have text.
+  let pagesRead = 0;
+  let ocrPages = 0;
   for (let n = 1; n <= count; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
@@ -204,8 +227,11 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
       const transform = item.transform as number[] | undefined;
       if (!transform) continue;
       // Sideways text is the page's, not the paper's: the arXiv stamp down
-      // the left margin is set larger than the title and read as one.
-      if (Math.abs(transform[1] ?? 0) > 0.1 || Math.abs(transform[2] ?? 0) > 0.1) continue;
+      // the left margin is set larger than the title and read as one. Only a
+      // ROTATION (transform[1]) marks it; a shear (transform[2]) is a
+      // synthesized italic — the section numbers, the "2" of "2D" and the
+      // Keywords line of older Elsevier papers (1-B2-04) — and is kept.
+      if (Math.abs(transform[1] ?? 0) > 0.1) continue;
       items.push({
         str: item.str,
         height: typeof item.height === "number" && item.height > 0 ? item.height : Math.abs(transform[3] ?? 0),
@@ -215,11 +241,39 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
         y: transform[5] ?? 0,
       });
     }
-    pages.push({ page: n, items });
+    rawItems.push(items);
+    // The glyph codes behind this page's text (M2). Bounded: past the budget a page is read as pdf.js gave it,
+    // and a font already known to be unmapped is marked instead of repaired there.
+    let glyphs = null;
+    let strays: StrayGlyph[] = [];
+    if (opsMs < OPS_BUDGET_MS && (n <= OCR_SAMPLE_PAGES || repair.needsOps(items.map((item) => item.fontName)))) {
+      const started = performance.now();
+      const read = await readPageOps(page, OPS);
+      opsMs += performance.now() - started;
+      glyphs = read?.glyphs ?? null;
+      strays = read?.strays ?? [];
+      if (read && items.some((item) => item.str.trim() !== "")) {
+        pagesRead++;
+        if (read.invisibleText && read.fullPageImage) ocrPages++;
+      }
+    }
+    repair.notePage(page.commonObjs, glyphs, items.map((item) => item.fontName), strays);
   }
+  const pages: PdfPageText[] = markControlGlyphs(repair.repair(rawItems), repair).map((items, i) => ({ page: i + 1, items: composeAccents(items) }));
   const embedded = pages.length > 0 ? await embeddedTitlesOf(doc) : [];
   if (embedded.length > 0) pages[0].embeddedTitles = embedded;
-  return { pages, infoTitle: await infoTitleOf(doc) };
+  const share = (await producedByOcrProgram(doc)) ? OCR_PAGE_SHARE_WITH_METADATA : OCR_PAGE_SHARE;
+  return { pages, infoTitle: await infoTitleOf(doc), repair, ocrLayer: pagesRead > 0 && ocrPages >= share * pagesRead };
+}
+
+/** Whether the Info dictionary's Creator or Producer names a scan-capture or OCR program: weak support only. */
+async function producedByOcrProgram(doc: { getMetadata(): Promise<{ info: unknown }> }): Promise<boolean> {
+  try {
+    const info = (await doc.getMetadata()).info as { Creator?: unknown; Producer?: unknown } | null;
+    return [info?.Creator, info?.Producer].some((v) => typeof v === "string" && OCR_PROGRAMS.test(v));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -232,11 +286,11 @@ async function readPdf(bytes: Buffer): Promise<{ pages: PdfPageText[]; infoTitle
  * U+FB01 and the like, over as its letters, so a paper whose other font maps its ligatures needs nothing here.)
  * Pages with no such code come back as the same array.
  */
-function withPageLigatures(pages: PdfPageText[]): PdfPageText[] {
+function withPageLigatures(pages: PdfPageText[], families?: ReadonlyMap<string, string>): PdfPageText[] {
   function* words() {
     for (const page of pages) for (const item of page.items) yield item.str;
   }
-  const learned = learnLigatures(words());
+  const learned = learnLigatures(words(), families);
   if (learned.size === 0) return pages;
   return pages.map((page) => ({
     ...page,
@@ -247,7 +301,7 @@ function withPageLigatures(pages: PdfPageText[]): PdfPageText[] {
   }));
 }
 
-function normalize(extractor: PdfOutline): ExtractedDocument {
+function normalize(extractor: PdfOutline, repair?: FontRepair, ocrLayer = false): ExtractedDocument {
   // Numbered subsections took their parent's bucket in the outline's `flush()` (one inheritor told every
   // heading, text or not, P7-18) — the sections arrive with it, and no second pass runs here (P10-33,
   // BACKLOG-36). P0-01: each section keeps the page its heading sits on (the outline always knew it; this
@@ -263,6 +317,10 @@ function normalize(extractor: PdfOutline): ExtractedDocument {
         ...(typeof section.page === "number" ? { page: section.page } : {}),
         // P12-75: a part's heading that holds only sub-headings, and its sub-headings, keep the depth the outline gave.
         ...(section.level === 1 || section.level === 2 ? { level: section.level } : {}),
+        // 2-B5-05: a summary the paper never labelled, promoted to the "Abstract" section by the outline.
+        ...(section.unlabeled === true ? { unlabeled: true as const } : {}),
+        // H-3 (round 4): an empty scan sub-heading above another heading stays as a group row.
+        ...(section.group === true ? { group: true as const } : {}),
       })),
     ),
   );
@@ -281,7 +339,12 @@ function normalize(extractor: PdfOutline): ExtractedDocument {
     .filter((cap) => cap.caption.length > 0);
 
   const equations = (extractor.equations ?? [])
-    .map((eq) => ({ text: cleanPaperText(eq.text), ...(eq.number ? { number: eq.number } : {}) }))
+    .map((eq) => ({
+      text: cleanPaperText(eq.text),
+      ...(eq.number ? { number: eq.number } : {}),
+      // Contract C2: where the equation is printed, for the picture of it.
+      ...(typeof eq.page === "number" && eq.box ? { page: eq.page, box: eq.box } : {}),
+    }))
     .filter((eq) => eq.text.length > 0);
 
   const doc: ExtractedDocument = {
@@ -298,7 +361,64 @@ function normalize(extractor: PdfOutline): ExtractedDocument {
   // word until the outline has joined the line. It is the one place every section's heading and text, every
   // caption and the title have passed through, and both callers (a link, an upload) arrive here. A paper whose
   // page-level pass restored every code comes back as the same object.
-  return restoreLigatures(doc);
+  // Ruling 32: the reference list gets the same repairs as the body (ligatures, unreadable glyphs). Both passes read
+  // sections, so the list passes through them as one last section and is taken out again; it never stays in `sections`.
+  const listed = referencesAsSection(ocrLayer ? { ...doc, textQuality: { ocrLayer: true } } : doc, extractor.references);
+  return referencesFromSection(withoutUnlearnedGlyphs(restoreLigatures(listed, repair?.ligatureFamilies()), repair));
+}
+
+const REFERENCES_SECTION_ID = "references-list";
+
+function referencesAsSection(doc: ExtractedDocument, references: PdfOutline["references"]): ExtractedDocument {
+  const entries = (references?.entries ?? []).map((entry) => cleanPaperText(entry)).filter((entry) => entry.length > 0);
+  if (!references || entries.length === 0) return doc;
+  const heading = cleanPaperText(references.heading) || "References";
+  return {
+    ...doc,
+    sections: [...doc.sections, { id: REFERENCES_SECTION_ID, heading, canonical: "references", text: entries.join("\n\n"), ...(typeof references.page === "number" ? { page: references.page } : {}) }],
+  };
+}
+
+function referencesFromSection(doc: ExtractedDocument): ExtractedDocument {
+  const at = doc.sections.findIndex((section) => section.id === REFERENCES_SECTION_ID);
+  if (at < 0) return doc;
+  const section = doc.sections[at];
+  const entries = section.text.split(/\n{2,}/).map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+  return {
+    ...doc,
+    sections: doc.sections.filter((_, index) => index !== at),
+    ...(entries.length > 0 ? { references: { heading: section.heading, ...(typeof section.page === "number" ? { page: section.page } : {}), entries } } : {}),
+  };
+}
+
+/**
+ * M2, layer 3: the private-use codes `font-repair.ts` handed out for glyphs of a font that has no Unicode map, which
+ * neither pass of the ligature learner settled from the paper's own words, become the visible marker. Counted over
+ * the finished text, so `textQuality.unmappedGlyphs` is how many marks the reader can see.
+ */
+function withoutUnlearnedGlyphs(doc: ExtractedDocument, repair?: FontRepair): ExtractedDocument {
+  const chars = repair?.privateChars ?? new Set<string>();
+  const sweep = (text: string) => sweepUnlearned(text, chars).text;
+  const swept: ExtractedDocument =
+    chars.size === 0
+      ? doc
+      : {
+          ...doc,
+          title: typeof doc.title === "string" ? sweep(doc.title) : doc.title,
+          sections: doc.sections.map((section) => ({ ...section, heading: sweep(section.heading), text: sweep(section.text) })),
+          figureCaptions: doc.figureCaptions.map((cap) => ({ ...cap, label: sweep(cap.label), caption: sweep(cap.caption) })),
+          ...(doc.equations ? { equations: doc.equations.map((eq) => (eq.text === undefined ? eq : { ...eq, text: sweep(eq.text) })) } : {}),
+        };
+  const unmapped = countMarks(swept);
+  return unmapped > 0 ? { ...swept, textQuality: { ...swept.textQuality, unmappedGlyphs: unmapped } } : swept;
+}
+
+function countMarks(doc: ExtractedDocument): number {
+  let total = countUnreadable(doc.title ?? "");
+  for (const section of doc.sections) total += countUnreadable(section.heading) + countUnreadable(section.text);
+  for (const cap of doc.figureCaptions) total += countUnreadable(cap.label) + countUnreadable(cap.caption);
+  for (const eq of doc.equations ?? []) total += countUnreadable(eq.text ?? "");
+  return total;
 }
 
 /** P10-34: the longest the measuring of a paper's figures may take; what is not measured by then carries no size. */
@@ -390,14 +510,15 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
   try {
     // P12-83 (§1h.463): a font whose own map reads capitals as lowercase ("sE" for "SE") is read as capitals again
     // from the paper's own evidence (`case-repair.ts`), before the ligatures and before the outline reads anything.
-    const pages = withPageLigatures(withPageCase(await readPages(download.bytes)));
+    const read = await readPdf(download.bytes);
+    const pages = withPageLigatures(withPageCase(read.pages), read.repair.ligatureFamilies());
     const outline = buildOutline(pages);
     if (!outline.sections || outline.sections.length === 0) {
       // A scan carries pictures of words, not words: say that, rather than
       // "no full text" as if the paper had none.
       return { ok: false, reason: outline.reason ?? "no-sections" };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline), download.bytes) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, read.repair, read.ocrLayer), download.bytes) };
   } catch (err) {
     console.warn("[papers/pdf-text] read failed:", err instanceof Error ? err.name : typeof err);
     return { ok: false, reason: String(err) };
@@ -421,8 +542,8 @@ export async function tryExtractPdfText(url: string): Promise<PdfTextResult> {
 export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextResult> {
   try {
     // P12-83 (§1h.463): the capitals a font's own map reads as lowercase, repaired first (`case-repair.ts`).
-    const { pages: rawPages, infoTitle } = await readPdf(bytes);
-    const pages = withPageLigatures(withPageCase(rawPages));
+    const { pages: rawPages, infoTitle, repair, ocrLayer } = await readPdf(bytes);
+    const pages = withPageLigatures(withPageCase(rawPages), repair.ligatureFamilies());
     // Page 1's lines as printed, joined with spaces, before any of them is set
     // aside as the cover. Read in the columns the outline reads them in (P7-10:
     // the paper's own gutter, for a first page too sparse to show one), so a
@@ -430,17 +551,20 @@ export async function extractPdfTextFromBytes(bytes: Buffer): Promise<PdfTextRes
     // line beside it.
     const prior = gutterPrior(pages);
     const page1Text = pages[0]
-      ? linesOfPageWith(pages[0], prior)
-          .map((line) => line.text)
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim()
+      ? sweepUnlearned(
+          linesOfPageWith(pages[0], prior)
+            .map((line) => line.text)
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim(),
+          repair.privateChars,
+        ).text
       : "";
     const outline = buildOutline(pages, prior);
     if (!outline.sections || outline.sections.length === 0) {
       return { ok: false, reason: outline.reason ?? "no-sections", page1Text: page1Text || undefined };
     }
-    return { ok: true, doc: await withFigureSizes(normalize(outline), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
+    return { ok: true, doc: await withFigureSizes(normalize(outline, repair, ocrLayer), bytes), page1Text: page1Text || undefined, ...(infoTitle ? { infoTitle } : {}) };
   } catch (err) {
     // The file is not a PDF pdf.js can open. Not a scan: say it failed. The
     // error names the problem, never the text.

@@ -17,6 +17,17 @@ import {
   type PdfTextItem,
 } from "./pdf-outline";
 
+// 2-C2 (G2, contract C2): an equation now also carries the `page` and `box` it is printed at. These tests are about the
+// text and the number, so they compare the equation without the two new fields (the box has its own tests in
+// pdf-outline.g2.test.ts).
+const plainEquations = (equations: readonly object[] | undefined) =>
+  (equations ?? []).map((eq) => {
+    const rest: Record<string, unknown> = { ...eq };
+    delete rest.page;
+    delete rest.box;
+    return rest;
+  });
+
 /** A run of text on a page, as pdf.js hands it over. */
 function item(str: string, at: Partial<PdfTextItem> = {}): PdfTextItem {
   return { str, height: 10, width: str.length * 4.6, fontName: "body", x: 100, y: 500, ...at };
@@ -400,7 +411,7 @@ describe("stacked equation rows are one block, or rejoin their sentence (P9-09, 
     // P9-15 re-aimed this one expectation: the island used to be written as its rows, top to bottom ("Q /Q\n(ab) 0(ab)\n
     // BC =\n…"); it is one line now, the base line `BC =` first, then the stack over it (two rows above, two within
     // reach below, a parenthesised side each), and the sixth row, out of reach of the base line, after it.
-    expect(outline.equations).toEqual([{ text: "BC = (Q /Q (ab) 0(ab)) / ((ab) 1 M Q /Q) m (ab) 0(ab)" }]);
+    expect(plainEquations(outline.equations)).toEqual([{ text: "BC = (Q /Q (ab) 0(ab)) / ((ab) 1 M Q /Q) m (ab) 0(ab)" }]);
     const paragraphs = paragraphsOf(outline);
     expect(paragraphs.filter((p) => p.length < 20 && p !== blockMarker(0))).toEqual([]);
     const at = paragraphs.indexOf(blockMarker(0));
@@ -421,7 +432,7 @@ describe("stacked equation rows are one block, or rejoin their sentence (P9-09, 
       item("where every term is in kelvin and the sweep was slow.", { y: 643 }),
       filler(631), filler(619),
     ]);
-    expect(outline.equations).toEqual([{ text: "Q /Q\n(ab) 0" }]);
+    expect(plainEquations(outline.equations)).toEqual([{ text: "Q /Q\n(ab) 0" }]);
   });
 
   it("folds rows set inside a sentence back into it: the sentence is unfinished and goes on in lower case", () => {
@@ -673,7 +684,7 @@ describe("equations", () => {
         ],
       },
     ]);
-    expect(outline.equations).toEqual([{ text: "Attention(Q, K, V ) = softmax(QK T )V", number: "(1)" }]);
+    expect(plainEquations(outline.equations)).toEqual([{ text: "Attention(Q, K, V ) = softmax(QK T )V", number: "(1)" }]);
     const paragraphs = (outline.sections?.[0].text ?? "").split("\n\n");
     const at = paragraphs.indexOf(blockMarker(0));
     expect(at).toBeGreaterThan(0);
@@ -1139,7 +1150,7 @@ describe("only a numbered line is a display equation in a PDF (P8-03, BACKLOG-32
         ["with the penalty small.", 554],
       ]),
     );
-    expect(outline.equations).toEqual([{ text: "+ λ‖w‖^2", number: "(4)" }]);
+    expect(plainEquations(outline.equations)).toEqual([{ text: "+ λ‖w‖^2", number: "(4)" }]);
     const paragraphs = (outline.sections?.[0].text ?? "").split("\n\n");
     const at = paragraphs.indexOf(blockMarker(0));
     expect(at).toBeGreaterThan(0);
@@ -2035,9 +2046,10 @@ describe("a glyph before an end-matter heading does not hide it (P8-03, BACKLOG-
       "2. CONCLUSION", "Supporting information retrieval again",
     ]);
     expect(textOf(rows)).toContain("Still the paper's");
-    // The icon's letters are dropped only behind a glyph: without one, "sı Supporting Information" is just a heading.
+    // The icon's letters are dropped only behind a glyph: without one the line opens with a lowercase letter, and since
+    // 1-B2-02 (G2) a candidate that opens lowercase is never a heading, whatever its size.
     const bare: PageRow[] = [...BODY_ROWS, ["H", "sı Supporting Information"], marker("Bare icon text")];
-    expect(headingsOf(bare)).toEqual([...BODY_HEADINGS_ONLY, "sı Supporting Information"]);
+    expect(headingsOf(bare)).toEqual([...BODY_HEADINGS_ONLY]);
   });
 });
 
