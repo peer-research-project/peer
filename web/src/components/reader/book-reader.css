@@ -14,14 +14,18 @@
 .reader-book-navigation button { min-width: 38px; padding: 0; }
 .reader-book-navigation button:disabled { opacity: .35; cursor: default; }
 .reader-book-toolbar button:focus-visible, .reader-book-pages:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+/* Hidden, not auto: a wheel or trackpad must never turn a page. Buttons, arrow
+   keys, find and links still move it, because scripts can scroll a hidden box. */
 .reader-book[data-active="true"] .reader-book-pages {
   position: relative;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   scroll-snap-type: x mandatory;
 }
+/* Phones and tablets keep the finger swipe. */
+@media (hover: none) and (pointer: coarse) { .reader-book[data-active="true"] .reader-book-pages { overflow-x: auto; } }
 /* Each anchor is a complete two-page spread, including the final half-spread. */
 .reader-book-guides { position: absolute; inset: 0; pointer-events: none; }
 .reader-book-snap, .reader-book-end { position: absolute; top: 0; width: 1px; height: 1px; }
@@ -43,9 +47,7 @@ html:has(.reader-book[data-active="true"])::-webkit-scrollbar { display: none; }
 .reader-book[data-active="true"] #paper-body figure img { max-height: clamp(220px, calc(100vh - 380px), 540px); }
 @media (prefers-reduced-motion: reduce) { .reader-book-pages { scroll-behavior: auto; } }
 
-.reader-book-wheel-hint { margin-right: 6px; color: var(--color-text-faint); font-weight: 400; }
-.reader-book[data-active="true"] :is(.reader-table-scroll, .reader-equation-scroll, .reader-inline-math) { overscroll-behavior: contain; }
-@media (hover: none), (max-width: 600px) { .reader-book-wheel-hint { display: none; } }
+.reader-book[data-active="true"] :is(.reader-table-scroll, .reader-equation-scroll, .reader-inline-math) { overscroll-behavior-x: contain; }
 
 /* The transient sheet folds across the gutter; it never intercepts selection. */
 .reader-book-stage { position: relative; perspective: 1400px; }
