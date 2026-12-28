@@ -30,83 +30,6 @@ export function bookSpreadOffset(width: number, gap: number, page: number) {
   return Math.max(0, page - 1) * (width + gap);
 }
 
-const WHEEL_GESTURE_PAUSE_MS = 300;
-
-/** One uninterrupted wheel gesture turns exactly one spread. */
-export class BookWheelGesture {
-  private amount = 0;
-  private direction = 0;
-  private lastInput = -Infinity;
-  private turned = false;
-
-  reset() { this.amount = 0; this.direction = 0; this.lastInput = -Infinity; this.turned = false; }
-
-  /** The tail of the same gesture must not scroll the document at an edge. */
-  holdAtBoundary(delta: number, now: number): boolean {
-    const hold = this.turned && delta !== 0 && now - this.lastInput <= WHEEL_GESTURE_PAUSE_MS;
-    if (hold) this.lastInput = now;
-    else this.reset();
-    return hold;
-  }
-
-  feed(delta: number, now: number): -1 | 0 | 1 {
-    const direction = Math.sign(delta);
-    if (!direction) return 0;
-    if (now - this.lastInput > WHEEL_GESTURE_PAUSE_MS) this.reset();
-    this.lastInput = now;
-    // Trackpads can briefly reverse during the momentum tail. A change in
-    // direction is still part of the same gesture once a page has turned.
-    if (this.turned) return 0;
-    if (direction !== this.direction) this.amount = 0;
-    this.direction = direction;
-    this.amount += Math.abs(delta);
-    if (this.amount < 45) return 0;
-    this.amount = 0;
-    this.turned = true;
-    return direction as -1 | 1;
-  }
-}
-
-/** Convert mouse-wheel lines and page-sized deltas to pixels like trackpads. */
-export function bookWheelDelta(event: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">, pageHeight: number): number {
-  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-  return delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? pageHeight : 1);
-}
-
-/** Do not capture the wheel while the reading area is still entering view. */
-export function bookWheelReady(rect: { top: number; bottom: number; height: number }, viewportHeight: number): boolean {
-  if (rect.height <= 0 || viewportHeight <= 0) return false;
-  const visible = Math.max(0, Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0));
-  return visible >= Math.min(rect.height * 0.75, viewportHeight * 0.7);
-}
-
-/** A gesture that began outside the book continues to scroll the document. */
-export class BookWheelEntry {
-  private lastIgnored = -Infinity;
-  isNew(now: number): boolean { return now - this.lastIgnored > 180; }
-  allows(ready: boolean, now: number): boolean {
-    if (!ready || now - this.lastIgnored <= 180) { this.lastIgnored = now; return false; }
-    return true;
-  }
-}
-
-/** A widget owns only the axis it can actually scroll. */
-export function widgetCanScroll(axis: "x" | "y", style: { overflowX: string; overflowY: string }, box: { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number }): boolean {
-  return axis === "x"
-    ? /(auto|scroll)/.test(style.overflowX) && box.scrollWidth > box.clientWidth + 1
-    : /(auto|scroll)/.test(style.overflowY) && box.scrollHeight > box.clientHeight + 1;
-}
-
-function widgetOwnsWheel(target: EventTarget | null, pages: HTMLElement, axis: "x" | "y"): boolean {
-  if (!(target instanceof Element)) return false;
-  for (let el: Element | null = target; el && el !== pages; el = el.parentElement) {
-    // Figure zoom and editable controls have their own wheel interaction.
-    if (el.matches("[data-figure-box], textarea, select, [contenteditable='true']")) return true;
-    if (widgetCanScroll(axis, getComputedStyle(el), el as HTMLElement)) return true;
-  }
-  return false;
-}
-
 export function BookReader({ children, available, showingPaper = true, onEnter }: { children: ReactNode; available: boolean; showingPaper?: boolean; onEnter?: () => void }) {
   const [active, setActive] = useState(false);
   const [immersive, setImmersive] = useState(false);
@@ -354,44 +277,6 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
     };
   }, [update]);
 
-  useEffect(() => {
-    const el = pagesRef.current;
-    if (!enabled || !el) return;
-    const gesture = new BookWheelGesture();
-    const entry = new BookWheelEntry();
-    const onWheel = (event: WheelEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
-      const axis = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? "x" : "y";
-      if (widgetOwnsWheel(event.target, el, axis)) return;
-      const delta = bookWheelDelta(event, el.clientHeight);
-      if (!delta) return;
-      const columns = el.querySelector<HTMLElement>("#paper-body > section");
-      if (!columns) return;
-      const { page, pages } = bookPageMetrics(el.clientWidth, columns.scrollWidth, el.scrollLeft, pageGap(el));
-      const now = performance.now();
-      // At either end the document can continue scrolling normally.
-      if ((delta < 0 && page <= 1) || (delta > 0 && page >= pages)) {
-        if (gesture.holdAtBoundary(delta, now)) event.preventDefault();
-        return;
-      }
-      const ready = bookWheelReady(el.getBoundingClientRect(), window.innerHeight);
-      const newEntry = !ready && entry.isNew(now);
-      if (!entry.allows(ready, now)) {
-        // Settle the reader into view on the first gesture. Otherwise a large
-        // wheel delta can scroll straight past it before the next event.
-        event.preventDefault();
-        gesture.reset();
-        if (newEntry) bookRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
-        return;
-      }
-      event.preventDefault();
-      const direction = gesture.feed(delta, now);
-      // Finish the current 3D turn before accepting another gesture.
-      if (direction && !turnAnimation.current) turn(direction);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [enabled, turn]);
   // Focus and browser find can scroll to an arbitrary pixel, bypassing CSS
   // snap. Settle back on a complete spread after any horizontal movement.
   const onScroll = () => {
@@ -428,7 +313,6 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
             <button type="button" aria-label="Smaller text" title="Smaller text" disabled={scaleIndex <= 0} onClick={() => withZoomTransition(decreaseScale)}>A<span aria-hidden="true">−</span></button>
             <button type="button" aria-label="Larger text" title="Larger text" disabled={scaleIndex >= READING_SCALE_STEPS.length - 1} onClick={() => withZoomTransition(increaseScale)}>A<span aria-hidden="true">+</span></button>
           </div>
-          <span className="reader-book-wheel-hint" aria-hidden="true">Scroll to turn</span>
           <button type="button" aria-label="Previous pages" disabled={position.page <= 1} onClick={() => turn(-1)}><span aria-hidden="true">←</span></button>
           <span aria-live="polite">{position.page} / {position.pages}</span>
           <button type="button" aria-label="Next pages" disabled={position.page >= position.pages} onClick={() => turn(1)}><IconArrowRight size={16} /></button>
@@ -440,7 +324,7 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
       <div className="reader-book-stage">
       <div ref={pagesRef} className="reader-book-pages" onScroll={enabled ? onScroll : undefined}
         onKeyDown={onKeyDown} tabIndex={enabled ? 0 : undefined}
-        role={enabled ? "region" : undefined} aria-label={enabled ? "Paper pages. Scroll or use left and right arrow keys to turn pages." : undefined}>
+        role={enabled ? "region" : undefined} aria-label={enabled ? "Paper pages. Use left and right arrow keys to turn pages." : undefined}>
         {children}
         {enabled && geometry.width > 0 && <div className="reader-book-guides" aria-hidden="true">
           {Array.from({ length: geometry.pages }, (_, i) => (
