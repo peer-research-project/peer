@@ -32,6 +32,16 @@ describe("book reading", () => {
     expect(narrow).toContain("Paper content");
   });
 
+  it("keeps the lead figure out from under the pages, where it would stand on every spread", () => {
+    const css = readFileSync(new URL("./book-reader.css", import.meta.url), "utf8");
+    // Only while the book is open: one column and the Summary tab still end on the figure.
+    expect(css).toMatch(/^\.reader-document:has\(\.reader-book\[data-active="true"\]\) \.reader-document-figure \{ display: none; \}/m);
+    // The rule holds only while the layout draws the figure and the book inside one `.reader-document`.
+    const layout = readFileSync(new URL("./reader-layout.tsx", import.meta.url), "utf8");
+    expect(layout).toContain('className={p.spread ? "reader-document" : undefined}');
+    expect(layout).toContain('<div className="reader-document-figure">{p.plate}</div>');
+  });
+
   it("never turns a page from a wheel or trackpad", () => {
     const source = readFileSync(new URL("./book-reader.tsx", import.meta.url), "utf8");
     expect(source).not.toMatch(/["']wheel["']|onWheel|Scroll to turn/);
