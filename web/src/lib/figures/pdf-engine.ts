@@ -8,7 +8,9 @@
 //
 // What a figure is here (P12-28 updates caption pairing; size floors stay):
 //   * an embedded raster at least 120 x 120 pt and 20,000 pt^2 is a figure,
-//     with a caption if one sits within 220 pt below it or 110 pt above;
+//     with a caption if one sits within 220 pt below it or 110 pt above; a
+//     line that carries no printed label ("Figure S1", "Scheme 1") is body
+//     text or page furniture and never a caption, however near it is;
 //   * a cluster of vector drawing (axes, bars, curves, within 3 pt of each
 //     other) of that size is a figure only with an explicit "Figure N" caption;
 //   * two regions that mostly overlap are one; a raster the page printed
@@ -27,8 +29,11 @@
 //   * a figure is the region plus 10 pt (less, where its caption starts inside
 //     that padding: the clip then stops half a point short of the caption, and
 //     less where the padding would take in a running head or its rule: the
-//     clip then starts a point under that ink), rendered at 2.8x (about 200
-//     DPI), stepped down by 0.2 to stay at or under 4.5 megapixels.
+//     clip then starts a point under that ink; and less where it would show a
+//     slice of the text or of a page rule beside the figure; more only where it
+//     would slice the figure's own rotated axis title, which is shown whole),
+//     rendered at 2.8x (about 200 DPI), stepped down by 0.2 to stay at or under
+//     4.5 megapixels.
 //
 // The timeout design (chosen, measured, and why). The helper was killed at 25
 // s by `execFile`. In-process there is no kill switch for a call already inside
@@ -401,12 +406,41 @@ export function mergeCaptionLines(blocks: TextBlock[], start: number): string {
   return normalizeText(parts.join(" ")).slice(0, MAX_FIGURE_TEXT_CHARS);
 }
 
+// A picture with no "Figure N" caption used to take the nearest line of text as
+// its caption, whatever the line was: the abstract wrapped around a graphical
+// abstract, a download notice, a DOI, a lone asterisk. (Of 209 local papers'
+// 233 such captions, every real one had a printed label the typed pattern does
+// not read.) The nearest line is now a caption only with a label: at its start
+// ("Figure S1", "F I G U R E 1", "Table I", "Abb. 2", "图 1"), or alone on its
+// row to its left, in its own block ("Scheme 1   Illustration of ..."). Any
+// other picture has no caption: wrong words are worse than none.
+const PRINTED_LABEL =
+  "(?:(?:extended|supplementary|supplemental|supporting)\\s+(?:data\\s+|information\\s+)?)?" +
+  "(?:f\\s*i\\s*g(?:\\s*u\\s*r\\s*[ea])?|table|scheme|chart|plate|abb(?:ildung)?|\u0440\u0438\u0441(?:\u0443\u043d\u043e\u043a)?|[\u56fe\u5716\u56f3\u8868]|\uadf8\ub9bc)" +
+  "[.\\s]*(?:(?:s\\s?|[a-z]{1,2}[.\u2013\u2014-]?)?\\d+(?:\\s\\d+)*[a-z]?|[ivx]+)(?![a-z0-9])";
+const PRINTED_LABEL_RE = new RegExp(`^\\s*${PRINTED_LABEL}`, "i");
+const PRINTED_LABEL_ONLY_RE = new RegExp(`^\\s*${PRINTED_LABEL}\\s*[.:|]?\\s*$`, "i");
+
+/** Does the page print a figure label with this line: in it, or alone on its row to its left, in its block? */
+function carriesPrintedLabel(line: TextBlock, blocks: TextBlock[]): boolean {
+  if (PRINTED_LABEL_RE.test(line.text)) return true;
+  return blocks.some(
+    (other) =>
+      other !== line &&
+      other.blockId === line.blockId &&
+      other.rect[2] <= line.rect[0] + 1 &&
+      Math.min(other.rect[3], line.rect[3]) - Math.max(other.rect[1], line.rect[1]) >= 0.5 * Math.min(height(other.rect), height(line.rect)) &&
+      PRINTED_LABEL_ONLY_RE.test(other.text),
+  );
+}
+
 interface CaptionMatch {
   caption: string | null;
   explicit: boolean;
   excluded: boolean;
   distance: number;
-  /** The caption line's place in the page's text list; -1 when no line was paired. */
+  /** The caption line's place in the page's text list; -1 when no line was paired. For a picture with no caption
+   *  it is still the nearest line, which the clip stops short of. */
   index: number;
 }
 
@@ -431,7 +465,11 @@ function bestCaptionForRegion(region: Rect, blocks: TextBlock[]): CaptionMatch {
     const explicit = CAPTION_RE.test(blocks[bestTyped.index].text);
     return { caption: mergeCaptionLines(blocks, bestTyped.index), explicit, excluded: ambiguous || !explicit, distance: bestTyped.score, index: bestTyped.index };
   }
-  if (bestGeneric) return { caption: blocks[bestGeneric.index].text.slice(0, MAX_FIGURE_TEXT_CHARS), explicit: false, excluded: false, distance: bestGeneric.score, index: bestGeneric.index };
+  if (bestGeneric) {
+    const line = blocks[bestGeneric.index];
+    const caption = carriesPrintedLabel(line, blocks) ? line.text.slice(0, MAX_FIGURE_TEXT_CHARS) : null;
+    return { caption, explicit: false, excluded: false, distance: bestGeneric.score, index: bestGeneric.index };
+  }
   return { caption: null, explicit: false, excluded: false, distance: Infinity, index: -1 };
 }
 
@@ -928,13 +966,16 @@ const FIGURE_TEXT_CHARS = 60;
 const smallMarks = (clusters: Rect[] | null, pageRect: Rect): Rect[] =>
   (clusters ?? []).filter((r) => area(r) < PIECE_MIN_AREA && width(r) <= MARK_MAX_SHARE * width(pageRect) && height(r) <= MARK_MAX_SHARE * height(pageRect));
 
+/** The blocks that are body text: one of their lines is longer than figure text ever is. */
+const proseBlocks = (texts: TextBlock[]) => new Set(texts.filter((line) => line.text.length > FIGURE_TEXT_CHARS).map((line) => line.blockId));
+
 const containsRect = (outer: Rect, r: Rect) => r[0] >= outer[0] && r[2] <= outer[2] && r[1] >= outer[1] && r[3] <= outer[3];
 /** How far apart two rectangles are, in points: the length of the gap between them (0 where they touch or overlap). */
 const distanceBetween = (a: Rect, b: Rect) => Math.hypot(gapBetween(a[0], a[2], b[0], b[2]), gapBetween(a[1], a[3], b[1], b[3]));
 
 /** Grows each accepted, captioned region by the figure-text lines and the small marks around it; true when any region changed. */
 function absorbFigureText(candidates: Candidate[], texts: TextBlock[], marks: Rect[], pageRect: Rect): boolean {
-  const bodyBlocks = new Set(texts.filter((line) => line.text.length > FIGURE_TEXT_CHARS).map((line) => line.blockId));
+  const bodyBlocks = proseBlocks(texts);
   const hosts = candidates.filter((candidate) => candidate.explicit && candidate.captionIndex >= 0);
   const fixedLines = texts.filter((line) => bodyBlocks.has(line.blockId) || isTypedCaption(line.text));
   let changed = false;
@@ -1056,6 +1097,94 @@ function candidateRegions(
   return { candidates: defensible, drawingLimit: overflow || clusters === null, boxes };
 }
 
+// ── What the padding may not show: a slice of the text or the rule beside a figure ─
+//
+// The 10 pt around a figure are for breathing room. A picture set into a column of text has less than that beside
+// it, so its padding showed the last letters of every line at its left, and the page rule over it. The padding now
+// ends short of such ink, on the side where that costs least of it, and never inside the region:
+//   * a line of body text (its block has a line over 60 characters) that the clip reaches at all;
+//   * any other line the clip would show less than half of: a label of the figure that stands in the padding, whole
+//     or nearly so, stays;
+//   * a page rule: a box no thicker than 3 pt that runs past the clip. A shorter one is the figure's own frame.
+// One line is the figure's own though the padding slices it: a rotated axis title along the region's left or right.
+// Body text is never set that way (a rotated download notice is, and is long enough to be body text by the rule
+// above). The clip grows to hold it whole, unless body text, a caption or the page's furniture stands in that band.
+
+/** The least of a line, across the side it stands on, that the padding must show for the line to stay. */
+const SLICE_MIN_SHARE = 0.5;
+/** How far a line's box may reach into the region and still be beside it, in points (its ascenders' room). */
+const BESIDE_SLACK = 2;
+/** How far from the end of a line at its side the padding stops, in points: an "f" leans out of its line's box. */
+const LINE_END_CLEARANCE = 1.5;
+/** The thickest box that is a rule, in points. */
+const RULE_MAX_THICKNESS = 3;
+
+/** The fewest characters of an axis title; one or two are a panel letter or a mark. */
+const AXIS_TITLE_MIN_CHARS = 3;
+/** A line this many times taller than wide is set on its side. */
+const ROTATED_MIN_RATIO = 1.5;
+/** The room kept past an axis title the clip grows for, in points. */
+const AXIS_TITLE_CLEARANCE = 1;
+
+const meets = (a: Rect, b: Rect) => !isEmpty(intersect(a, b));
+/** A stroked rule's box is its centre line and has no area: given a hair of it, so that it can meet another. */
+const withHair = (box: Rect): Rect => [box[0], box[1], Math.max(box[2], box[0] + 0.01), Math.max(box[3], box[1] + 0.01)];
+
+/** `region`, wider by the rotated axis titles along its left and right that `clip` slices. No title is taken across `barriers`, the body text among them: a line of it is no title. */
+function withAxisTitles(region: Rect, clip: Rect, texts: TextBlock[], barriers: Rect[], pageRect: Rect): Rect {
+  const held: Rect = [...region];
+  for (const { rect, text } of texts) {
+    if (text.trim().length < AXIS_TITLE_MIN_CHARS || height(rect) <= ROTATED_MIN_RATIO * width(rect)) continue;
+    if (rect[1] < region[1] - BESIDE_SLACK || rect[3] > region[3] + BESIDE_SLACK) continue;
+    const atLeft = rect[2] <= region[0] + BESIDE_SLACK && rect[2] > clip[0] && rect[0] < clip[0];
+    const atRight = rect[0] >= region[2] - BESIDE_SLACK && rect[0] < clip[2] && rect[2] > clip[2];
+    if (!atLeft && !atRight) continue;
+    const edge = atLeft ? Math.max(pageRect[0], rect[0] - AXIS_TITLE_CLEARANCE) : Math.min(pageRect[2], rect[2] + AXIS_TITLE_CLEARANCE);
+    const band: Rect = atLeft ? [edge, clip[1], region[0], clip[3]] : [region[2], clip[1], edge, clip[3]];
+    if (barriers.some((ink) => meets(ink, band))) continue;
+    if (atLeft) held[0] = Math.min(held[0], edge);
+    else held[2] = Math.max(held[2], edge);
+  }
+  return held;
+}
+
+/** `clip` with the slices of neighbouring text and page rules cut away, and the figure's own sliced axis titles whole; it always holds `figure`. */
+function clearPadding(clip: Rect, figure: Rect, texts: TextBlock[], boxes: Rect[], furniture: readonly Rect[], pageRect: Rect): Rect {
+  const prose = proseBlocks(texts);
+  const rules = boxes
+    .filter((box) => (height(box) <= RULE_MAX_THICKNESS && (box[0] < clip[0] || box[2] > clip[2])) || (width(box) <= RULE_MAX_THICKNESS && (box[1] < clip[1] || box[3] > clip[3])))
+    .map(withHair);
+  const bodyLines = texts.filter((line) => prose.has(line.blockId) || isTypedCaption(line.text)).map((line) => line.rect);
+  // A rule across the page over the figure is cut away below; one down the page beside it is a column's edge.
+  const barriers = [...bodyLines, ...furniture, ...rules.filter((rule) => height(rule) > width(rule))];
+  const region = withAxisTitles(figure, clip, texts, barriers, pageRect);
+  const cleared: Rect = [Math.min(clip[0], region[0]), clip[1], Math.max(clip[2], region[2]), clip[3]];
+  /** Ends the clip short of `ink`, on the side of the region it stands on that costs the least padding, unless
+   *  the clip shows at least `keepShare` of it across every such side. Ink that stands on no side is the figure's. */
+  const stopShortOf = (ink: Rect, clearances: [across: number, down: number], slack: number, keepShare: number) => {
+    if (!meets(ink, cleared)) return;
+    let best: { side: number; edge: number; cost: number } | null = null;
+    let sliced = false;
+    for (let side = 0; side < 4; side++) {
+      const before = side < 2; // left and top: the ink ends where the region starts
+      const near = ink[(side + 2) % 4];
+      const far = ink[side];
+      if (before ? near > region[side] + slack : near < region[side] - slack) continue;
+      const shown = before ? near - Math.max(cleared[side], far) : Math.min(cleared[side], far) - near;
+      if (shown < keepShare * Math.abs(far - near)) sliced = true;
+      const clearance = clearances[side % 2];
+      const edge = before ? Math.min(region[side], near + clearance) : Math.max(region[side], near - clearance);
+      const cost = Math.abs(edge - cleared[side]);
+      if (best === null || cost < best.cost) best = { side, edge, cost };
+    }
+    if (best && sliced) cleared[best.side] = best.edge;
+  };
+
+  for (const line of texts) stopShortOf(line.rect, [LINE_END_CLEARANCE, CAPTION_CLEARANCE], BESIDE_SLACK, prose.has(line.blockId) ? Infinity : SLICE_MIN_SHARE);
+  for (const rule of rules) stopShortOf(rule, [FURNITURE_CLEARANCE, FURNITURE_CLEARANCE], 0, Infinity);
+  return cleared;
+}
+
 // ── Rendering a region ───────────────────────────────────────────────────
 
 /** MuPDF's `fz_round_rect` — outward, with a 0.001 slack — which is how
@@ -1076,8 +1205,10 @@ function renderRegion(
   measureOnly = false,
   captionRect: Rect | null = null,
   furniture: readonly Rect[] = [],
+  texts: TextBlock[] = [],
+  boxes: Rect[] = [],
 ): { png: Uint8Array; width: number; height: number } | null {
-  const clip: Rect = [
+  let clip: Rect = [
     Math.max(pageRect[0], rect[0] - CLIP_PADDING),
     Math.max(pageRect[1], rect[1] - CLIP_PADDING),
     Math.min(pageRect[2], rect[2] + CLIP_PADDING),
@@ -1098,6 +1229,7 @@ function renderRegion(
     if (ink[3] > rect[1] || ink[2] <= clip[0] || ink[0] >= clip[2]) continue;
     clip[1] = Math.max(clip[1], Math.min(rect[1], ink[3] + FURNITURE_CLEARANCE));
   }
+  clip = clearPadding(clip, rect, texts, boxes, furniture, pageRect);
   if (isEmpty(clip) || width(clip) <= 1 || height(clip) <= 1) return null;
 
   // Un-stretching lengthens the squeezed side rather than shortening the
@@ -1357,7 +1489,7 @@ function readPage(
       let rendered: ReturnType<typeof renderRegion> = null;
       try {
         const captionRect = candidate.captionIndex >= 0 ? texts[candidate.captionIndex].rect : null;
-        rendered = renderRegion(mupdf, page, pageRect, candidate.rect, candidate.stretch, measureOnly, captionRect, furniture);
+        rendered = renderRegion(mupdf, page, pageRect, candidate.rect, candidate.stretch, measureOnly, captionRect, furniture, texts, boxes);
       } catch (error) {
         console.warn("[figures/pdf-engine] a region would not render:", error);
       }

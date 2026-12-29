@@ -104,8 +104,9 @@ describe("P12-84 R3-C: a running head and its rule stay out of a figure", () => 
   });
 
   it("leaves a rule below the band in the padding, and the ink check sees it", async () => {
-    // The control: the same rule at 49 is no furniture (its bottom is past 46.5), so the clip keeps its 42.
-    const figure = await rendered(page(52, [HEAD], [rule(49)]));
+    // The control: a rule at 49 is no furniture (its bottom is past 46.5), so the clip keeps its 42. Re-aimed: the rule was the page-wide one,
+    // which no padding shows now wherever it stands (`pdf-engine.padding.test.ts`); this one ends inside the clip.
+    const figure = await rendered(page(52, [HEAD], [rule(49, 120, 330)]));
     near(figure.height, await heightOf(page(52, [HEAD])), 0);
     // Rows (49 - 42) * 2.8 = 19.6 and a few more hold its stroke.
     expect(hasInk(pngRows(figure.png).slice(14, 26))).toBe(true);
@@ -120,8 +121,9 @@ describe("P12-84 R3-C: a running head and its rule stay out of a figure", () => 
   });
 
   it("keeps a line of the same size in the padding where it is not in the band (the control of the check above)", async () => {
-    // The same line, 16 pt lower: its box ends at 54.7, past 46.5. A raster at 60 has its clip start at 50, inside the line.
-    const lower: TextRun = ["Invented Journal of Studies, vol. 12 (2026)", 72, 52, 9];
+    // The same line, 18 pt lower: its box is [44.3, 56.7], past 46.5. A raster at 60 has its clip start at 50, inside the line. Re-aimed from
+    // 16 pt lower, where the clip held 4.7 of the line's 12.4 pt: a slice under half is no longer shown (`pdf-engine.padding.test.ts`).
+    const lower: TextRun = ["Invented Journal of Studies, vol. 12 (2026)", 72, 54, 9];
     const figure = await rendered(page(60, [lower]));
     expect(hasInk(pngRows(figure.png).slice(0, 6))).toBe(true);
   });
@@ -163,9 +165,10 @@ describe("P12-84 R3-C: a running head and its rule stay out of a figure", () => 
   });
 
   it("takes the band as the top 46.5 pt: a rule at 46.4 is furniture and one at 46.7 is not", async () => {
+    // Re-aimed from page-wide rules, which no padding shows now in the band or under it: these end inside the clip.
     const full = await heightOf(page(52, [HEAD]));
-    near(await heightOf(page(52, [HEAD], [rule(46.4)])), full - (47.4 - 42) * SCALE);
-    near(await heightOf(page(52, [HEAD], [rule(46.7)])), full, 0);
+    near(await heightOf(page(52, [HEAD], [rule(46.4, 120, 330)])), full - (47.4 - 42) * SCALE);
+    near(await heightOf(page(52, [HEAD], [rule(46.7, 120, 330)])), full, 0);
   });
 
   it("changes nothing for ink that is not over the clip's columns", async () => {
