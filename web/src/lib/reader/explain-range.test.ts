@@ -52,7 +52,9 @@ describe("P12-12 pure bounded canonical client projection", () => {
   });
   it("projects callbacks without raw paragraphText, full segment data or measurements", () => {
     const out = explainTarget(prepareExplainSelection({ ...group(), selectionStillHolds: () => true }, body));
-    expect(out.range).toBeDefined(); expect(out.explainIdentity).toBeDefined(); expect(out.selectionStillHolds!()).toBe(true);
+    expect(out.range).toBeDefined(); expect(out.explainIdentity).toBeDefined();
+    // Was carried and true: a follow-up must not depend on the nodes of the press (the owner, 2026-12-29).
+    expect(out).not.toHaveProperty("selectionStillHolds");
     expect(JSON.stringify(out)).not.toMatch(/paragraphText|captured|explainSegments|quote/);
   });
   it("preserves actual and synthetic single-block legacy object/path", () => {

@@ -75,6 +75,7 @@ import {
   locatePassage,
   matchPeerWords,
   parseModelJson,
+  parseReplyJson,
   peerWordsSource,
   readThread,
   sanitizeExplainAnswer,
@@ -111,8 +112,12 @@ const MAX_TOKENS = 800;
  *  P4-01 commit 0 (§1h.12 (a)): 400 -> 560. A reply with a table at every cap is: two sentences of at
  *  most 560 characters, a quote of at most 400, the table's 960, and the JSON (about 230) — about 2,150
  *  characters, about 540 tokens. 400 cut that reply off; 560 holds it. A short reply without a table
- *  (three sentences, a quote) stays far below it. */
-const REPLY_MAX_TOKENS = 560;
+ *  (three sentences, a quote) stays far below it.
+ *
+ *  The owner, 2026-12-29: 560 -> 800, the first answer's. A reply to several questions may run to 1,120
+ *  characters (`replyCaps`); with the quote, the table and the JSON that is about 2,700, about 680 tokens,
+ *  and units, formulas and Chinese tokenise denser than four characters a token. */
+const REPLY_MAX_TOKENS = 800;
 /** P3-07: the most the long form of a reply may say (eight sentences and a quote). */
 const REPLY_DETAIL_MAX_TOKENS = 800;
 
@@ -345,9 +350,9 @@ async function handle(req: NextRequest, rawId: string): Promise<Response> {
 
   // Sanitised, then held to the paper: the quote must be the paper's own words
   // or the prose is labelled Peer's. Nonsense is no answer — nothing is kept.
-  const parsed = parseModelJson(raw);
+  const parsed = replying ? parseReplyJson(raw) : parseModelJson(raw);
   // Peer's own words have no paragraph of the paper to hold a table's rows to, so they get none (P10-08b).
-  const sanitizedReply = replying ? sanitizeExplainReply(parsed, { detail, ...(peerWords ? { items: false } : {}) }) : null;
+  const sanitizedReply = replying ? sanitizeExplainReply(parsed, { detail, message: lastReaderMessage, ...(peerWords ? { items: false } : {}) }) : null;
   const sanitizedAnswer = replying ? null : sanitizeExplainAnswer(parsed, peerWords ? { items: false } : {});
   let result: ExplainCached;
   // A table's rows — a reply's (P3-07) or, since P4-00c (§1h.11 (a)), the first answer's — are

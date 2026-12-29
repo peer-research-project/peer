@@ -161,6 +161,9 @@ export const EXPLAIN_CAPS = {
   /** A reply is at most three sentences and this many characters. */
   replySentences: 3,
   replyChars: 560,
+  /** The owner, 2026-12-29: a message that asks several questions multiplies those two, and the sentences above a table, by its
+   *  number of questions, up to this: "1. … 2. …" was answered in three sentences, and the second part was cut off. */
+  replyTimes: 2,
   /** P3-07 (§1h.9 (2)): when the reader asked for more — the "Say more" button, or
    *  words that ask — a reply may run to this many sentences and characters. */
   replyDetailSentences: 8,
@@ -809,7 +812,7 @@ const EXPLAIN_PEER_REPLY_SYSTEM = [
  * P3-07: the prompt names the cap that applies — three sentences and 560 characters,
  * or, with `detail` (the reader asked for more), eight and 1,400 — and offers the
  * optional table, `items`, for a reader who asks about several terms or quantities.
- * `detail` changes the cap and nothing else.
+ * `detail` changes the cap and nothing else. A message with several questions has a larger cap (`replyCaps`), and the prompt says that one.
  */
 export function buildExplainReplyPrompt(
   args: {
@@ -825,6 +828,7 @@ export function buildExplainReplyPrompt(
 ): { systemPrompt: string; userPrompt: string } {
   const { thread, last } = promptThread(args.thread);
   if (args.peerWords !== undefined) return buildPeerWordsReplyPrompt({ ...args, peerWords: args.peerWords, thread, last });
+  const said = replyCapWords(last?.text ?? "", args.detail === true);
   const userPrompt = JSON.stringify({
     task: "Answer the reader's last message in `thread` about the selected passage.",
     ...promptContext({ ...args, located: args.located }),
@@ -832,20 +836,16 @@ export function buildExplainReplyPrompt(
     thread,
     lastReaderMessage: last?.text ?? "",
     outputSchema: {
-      reply: args.detail
-        ? "at most eight sentences and 1,400 characters, in plain words, answering the reader's last message about this passage; the reader asked for more, so give the detail they asked for"
-        : "at most three sentences and 560 characters, in plain words, answering the reader's last message about this passage",
+      reply: said.schema,
       evidence: "one sentence copied character-for-character from the paper's text in `context`, only when the reply rests on something the paper says; otherwise leave this key out",
       items:
         "optional — leave this key out unless the reader asks what several terms or quantities mean: at most four rows, each { term, here, read }; `term` is a word or phrase copied from the passage, `here` what it means in this paper, `read` how to read it; each cell at most twelve words",
     },
     rules: [
       "Return ONLY valid JSON.",
-      args.detail
-        ? "Answer `lastReaderMessage`, the reader's last message in `thread`, about the selected passage, in plain words a thoughtful non-specialist understands. The reader asked for more, so `reply` may run to at most eight sentences and 1,400 characters; still no preamble and one idea per sentence. The earlier messages are there for what has been said so far."
-        : "Answer `lastReaderMessage`, the reader's last message in `thread`, about the selected passage, in at most three sentences (560 characters) of plain words a thoughtful non-specialist understands; the reader has not asked for more. The earlier messages are there for what has been said so far.",
+      said.rule,
       ...blockRules(args.located, "evidence"),
-      "With `items`, `reply` is at most two sentences: say what the passage reports, quoting the author's own phrase, and leave the terms to the table.",
+      said.withItems,
       "`evidence` is one sentence copied character-for-character from `context.before`, `context.paragraph` or `context.after`, and only when the reply rests on something the paper says. Do not paraphrase it, shorten it, or merge sentences.",
       "Omit `evidence` when the reply does not rest on a sentence of the paper. Never quote the abstract, the section list or the thread.",
       args.search
@@ -855,6 +855,46 @@ export function buildExplainReplyPrompt(
     ],
   });
   return { systemPrompt: EXPLAIN_REPLY_SYSTEM, userPrompt };
+}
+
+/** The number of a numbered line, where it begins a question: "1. ", "2)", "3、". */
+const QUESTION_NUMBER = /(?:^|[\s.;,:?!。；，：？！])\(?(\d{1,2})[.)、．）](?!\d)/g;
+
+/** How many questions a message asks, at least one: its question marks (a run is one) or its numbered lines (1, 2, 3 in order), whichever
+ *  is more. White space may already be collapsed, so a line's number is known by its place in the count. Pure. */
+function questionsIn(message: string): number {
+  let numbered = 0;
+  for (const [, number] of message.matchAll(QUESTION_NUMBER)) if (Number(number) === numbered + 1) numbered += 1;
+  return Math.max(1, numbered, message.match(/[?？]+/g)?.length ?? 0);
+}
+
+/** What a reply to `message` may say — the one source of the prompt's numbers and the sanitiser's: the short cap, multiplied by the
+ *  message's questions up to `replyTimes`; with `detail` the long cap, which is above that already; and the sentences above a table. Pure. */
+function replyCaps(message: string, detail: boolean): { sentences: number; chars: number; withItems: number; times: number } {
+  const times = Math.min(questionsIn(message), EXPLAIN_CAPS.replyTimes);
+  return {
+    sentences: detail ? EXPLAIN_CAPS.replyDetailSentences : EXPLAIN_CAPS.replySentences * times,
+    chars: detail ? EXPLAIN_CAPS.replyDetailChars : EXPLAIN_CAPS.replyChars * times,
+    withItems: EXPLAIN_CAPS.itemsReplySentences * times,
+    times,
+  };
+}
+
+const COUNT_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"] as const;
+
+/** `replyCaps` as both reply prompts say it: the schema's `reply`, the rule that names the message, and the rule for a table. */
+function replyCapWords(message: string, detail: boolean): { schema: string; rule: string; withItems: string } {
+  const caps = replyCaps(message, detail);
+  const sentences = `at most ${COUNT_WORDS[caps.sentences]} sentences`;
+  const chars = `${caps.chars.toLocaleString("en-US")} characters`;
+  const several = caps.times > 1 ? " It asks more than one question: answer every one, in the order asked." : "";
+  return {
+    schema: `${sentences} and ${chars}, in plain words, answering the reader's last message about this passage${detail ? "; the reader asked for more, so give the detail they asked for" : ""}`,
+    rule: detail
+      ? `Answer \`lastReaderMessage\`, the reader's last message in \`thread\`, about the selected passage, in plain words a thoughtful non-specialist understands. The reader asked for more, so \`reply\` may run to ${sentences} and ${chars}; still no preamble and one idea per sentence.${several} The earlier messages are there for what has been said so far.`
+      : `Answer \`lastReaderMessage\`, the reader's last message in \`thread\`, about the selected passage, in ${sentences} (${chars}) of plain words a thoughtful non-specialist understands; the reader has not asked for more.${several} The earlier messages are there for what has been said so far.`,
+    withItems: `With \`items\`, \`reply\` is at most ${COUNT_WORDS[caps.withItems]} sentences: say what the passage reports, quoting the author's own phrase, and leave the terms to the table.`,
+  };
 }
 
 /** The thread as a reply's prompt carries it, and the reader's last message in it. The cap follows the message's place in the
@@ -886,6 +926,7 @@ function buildPeerWordsReplyPrompt(args: {
 }): { systemPrompt: string; userPrompt: string } {
   const matched = args.matched ?? null;
   const from = matched ? "`context.paragraph` or from an `opening` in `sections`" : "an `opening` in `sections`";
+  const said = replyCapWords(args.last?.text ?? "", args.detail === true);
   const userPrompt = JSON.stringify({
     task: "Answer the reader's last message in `thread` about the selected passage, which is Peer's own wording.",
     ...promptOrientation(args),
@@ -895,16 +936,12 @@ function buildPeerWordsReplyPrompt(args: {
     thread: args.thread,
     lastReaderMessage: args.last?.text ?? "",
     outputSchema: {
-      reply: args.detail
-        ? "at most eight sentences and 1,400 characters, in plain words, answering the reader's last message about this passage; the reader asked for more, so give the detail they asked for"
-        : "at most three sentences and 560 characters, in plain words, answering the reader's last message about this passage",
+      reply: said.schema,
       evidence: `one sentence copied character-for-character from ${from}, only when the reply rests on something the paper says; otherwise leave this key out`,
     },
     rules: [
       "Return ONLY valid JSON.",
-      args.detail
-        ? "Answer `lastReaderMessage`, the reader's last message in `thread`, about the selected passage, in plain words a thoughtful non-specialist understands. The reader asked for more, so `reply` may run to at most eight sentences and 1,400 characters; still no preamble and one idea per sentence. The earlier messages are there for what has been said so far."
-        : "Answer `lastReaderMessage`, the reader's last message in `thread`, about the selected passage, in at most three sentences (560 characters) of plain words a thoughtful non-specialist understands; the reader has not asked for more. The earlier messages are there for what has been said so far.",
+      said.rule,
       "`passage` is Peer's wording, not the author's: never present it as the paper's own words, and never quote it.",
       ...(matched ? [MATCHED_PARAGRAPH_RULE] : []),
       `\`evidence\` is one sentence copied character-for-character from ${from}, and only when the reply rests on something the paper says. Do not paraphrase it, shorten it, or merge sentences.`,
@@ -942,6 +979,68 @@ export function parseModelJson(text: string): unknown {
   return null;
 }
 
+// The owner, 2026-12-29: a good follow-up reply was thrown away for its shape, and the reader was told Peer could not explain. Only a
+// reply is read this way; the first answer and the other routes keep `parseModelJson` alone.
+
+/** Inside a JSON string, in this order: the backslash of a TeX command JSON would misread (`\times` is no tab), JSON's own escapes, any other
+ *  backslash (`\Omega`), and white space other than a space (a raw line break). All but the escapes are a model's slips. */
+const IN_STRING = /\\(?=(?:bar|beta|frac|nabla|neq|nu|rho|rightarrow|tau|text|theta|times|to)(?![a-z]))|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|\\|[^\S ]/g;
+
+/** `text` with the bare backslashes in its strings escaped and the bare line breaks in them made spaces. Pure. */
+function mendStrings(text: string): string {
+  return text.replace(/"(?:[^"\\]|\\(?:[\s\S]|$))*"?/g, (string) => string.replace(IN_STRING, (found) => (found === "\\" ? "\\\\" : found.trim() === "" ? " " : found)));
+}
+
+/** `text` as JSON, or undefined. */
+function tryJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What stands after `"key":`, or "". */
+const afterKey = (json: string, key: string): string => new RegExp(`"${key}"\\s*:\\s*([\\s\\S]*)`).exec(json)?.[1] ?? "";
+
+/** The JSON value `text` begins with, when it is all there: it ends before the next key, a closing brace or the end of the text. */
+function leadingValue(text: string): unknown {
+  for (const { index } of text.matchAll(/["\]}](?=\s*(?:,\s*(?:"|$)|\}|$))/g)) {
+    const value = tryJson(text.slice(0, index + 1));
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+/** The whole sentences of a reply the text stops inside, or "". The last one is whole only when another can begin after it: "0." may be the start
+ *  of "0.5", and "Fig." of "Fig. 3". */
+function wholeOfCut(text: string): string {
+  const value = ['"', '"]', '"}', "]", "}"].map((end) => tryJson(text.replace(/,\s*$/, "") + end)).find((closed) => closed !== undefined);
+  const reply = replyText(value).replace(/\s+/g, " ").trim();
+  const ends = sentenceEnds(reply + (/(?:\d\.|[。！？])$/.test(reply) ? "0" : " X"));
+  return reply.slice(0, ends[ends.length - 2] ?? 0);
+}
+
+/**
+ * A reply's JSON, however the model left it (the owner, 2026-12-29): `parseModelJson` over the mended strings; and when the text still does not
+ * parse — cut off by the token cap, or broken after the reply — the `reply` in it if it is complete, else its whole sentences, with the
+ * `evidence` only if that is complete. The quote is held to the paper by the verifier as ever.
+ */
+export function parseReplyJson(text: string): unknown {
+  const mended = mendStrings(text);
+  const parsed = parseModelJson(mended);
+  if (parsed !== null) return parsed;
+  const rest = afterKey(mended, "reply");
+  return { reply: leadingValue(rest) ?? wholeOfCut(rest), evidence: leadingValue(afterKey(mended, "evidence")) };
+}
+
+/** A reply's words, also when the model sent its parts as an array or an object of strings: joined in order. Anything else is no reply. */
+function replyText(value: unknown): string {
+  if (typeof value === "string") return value;
+  const parts: unknown[] = Array.isArray(value) ? value : isRecord(value) ? Object.values(value) : [];
+  return parts.every((part) => typeof part === "string") ? parts.join(" ") : "";
+}
+
 // ── Whole sentences (P3-07) ────────────────────────────────────────────
 // A cap on an answer's length is a cap on how much Peer says, not a cut through
 // the middle of what it says: an answer is the leading sentences that fit, and a
@@ -949,8 +1048,12 @@ export function parseModelJson(text: string): unknown {
 // phrase `“Grain 0.4. Cell 0.57”` is two sentences to a splitter and one thought to a
 // reader, so the sentences of an open quotation go together or not at all.
 
+/** A list's number on its own, "1." or "2)": the splitter ends a sentence at its period. */
+const LIST_NUMBER = /^\d{1,2}[.)]$/;
+
 /** The offset after the last character of each sentence of `text` (white space already
- *  collapsed): Chinese enders first, then the Latin splitter the rest of Peer uses. */
+ *  collapsed): Chinese enders first, then the Latin splitter the rest of Peer uses. A list's
+ *  number is no sentence: it goes with the words after it (the owner, 2026-12-29). */
 function sentenceEnds(text: string): number[] {
   const ends: number[] = [];
   let cursor = 0;
@@ -958,9 +1061,9 @@ function sentenceEnds(text: string): number[] {
     const at = text.indexOf(piece, cursor);
     if (at < 0) continue;
     cursor = at + piece.length;
-    ends.push(cursor);
+    if (!LIST_NUMBER.test(piece)) ends.push(cursor);
   }
-  if (ends.length > 0) ends[ends.length - 1] = text.length;
+  ends[Math.max(0, ends.length - 1)] = text.length;
   return ends;
 }
 
@@ -1210,19 +1313,18 @@ function sanitizeItems(raw: unknown): ExplainItem[] {
 /**
  * Whitelist what the model sent as a reply: its words, cleaned, at most three whole
  * sentences and 560 characters — or, with `detail` (the reader asked for more), eight
- * and 1,400, and with a table two sentences either way (P3-07) — cut after a sentence,
- * never inside one; the quote a cleaned string of at most 400 characters, which the
+ * and 1,400, and with a table two sentences either way (P3-07), more when `message`, the
+ * reader's last, asks several questions (`replyCaps`) — cut after a sentence, never inside
+ * one; the quote a cleaned string of at most 400 characters, which the
  * sentence cap never touches; and the table, shaped (`sanitizeItems`). Whatever else the
  * model said — a place, a page, a "peer" flag — is dropped: only the verifier says where a
  * quote sits and which rows the paper grounds. Null without words.
  */
-export function sanitizeExplainReply(raw: unknown, options: { detail?: boolean; items?: boolean } = {}): ExplainReply | null {
+export function sanitizeExplainReply(raw: unknown, options: { detail?: boolean; items?: boolean; message?: string } = {}): ExplainReply | null {
   if (!isRecord(raw)) return null;
-  const detail = options.detail === true;
   const items = options.items === false ? [] : sanitizeItems(raw.items);
-  const sentences = items.length > 0 ? EXPLAIN_CAPS.itemsReplySentences : detail ? EXPLAIN_CAPS.replyDetailSentences : EXPLAIN_CAPS.replySentences;
-  const chars = detail ? EXPLAIN_CAPS.replyDetailChars : EXPLAIN_CAPS.replyChars;
-  const reply = words(typeof raw.reply === "string" ? withoutWebAddresses(raw.reply) : raw.reply, sentences, chars);
+  const caps = replyCaps(options.message ?? "", options.detail === true);
+  const reply = words(withoutWebAddresses(replyText(raw.reply)), items.length > 0 ? caps.withItems : caps.sentences, caps.chars);
   if (!reply) return null;
   const evidence = quoteAsSent(raw.evidence);
   return { reply, ...(evidence ? { evidence } : {}), ...(items.length > 0 ? { items } : {}) };

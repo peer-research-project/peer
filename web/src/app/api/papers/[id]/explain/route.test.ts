@@ -453,7 +453,7 @@ function replyStub(body: unknown = modelReply) {
 }
 
 describe("POST /api/papers/[id]/explain — a reply to the thread", () => {
-  it("asks the model once, on the small tier with 560 tokens, and answers the verified turn", async () => {
+  it("asks the model once, on the small tier with 800 tokens, and answers the verified turn", async () => {
     replyStub();
     const response = await call(ask({ thread: thread1 }));
     const body = await json(response);
@@ -463,7 +463,8 @@ describe("POST /api/papers/[id]/explain — a reply to the thread", () => {
     const args = provider.generateJsonText.mock.calls[0][0];
     expect(args.tier).toBe("small");
     // P4-01 commit 0 (§1h.12 (a)): 400 -> 560. A reply with a full table is about 540 tokens.
-    expect(args.maxTokens).toBe(560);
+    // The owner, 2026-12-29: 560 -> 800. A reply to two questions, with a quote and a table, is about 680.
+    expect(args.maxTokens).toBe(800);
     expect(body).toEqual({
       cached: false,
       // P3-02c: every reply says whether it searched the web (§3c) — here, not.
@@ -624,6 +625,37 @@ describe("POST /api/papers/[id]/explain — a reply to the thread", () => {
     expect(explainCache.size()).toBe(0);
   });
 
+  // The owner, 2026-12-29: each of these was 200 unavailable, and the reader's two questions went unanswered.
+  it("answers a reply whose JSON is an array, has a raw line break or a lone backslash, or was cut off; its quote is still held to the paper", async () => {
+    const shapes: Array<[string, string, boolean]> = [
+      [JSON.stringify({ reply: [REPLY, "It has no unit."], evidence: DEF }), `${REPLY} It has no unit.`, true],
+      [`{"reply": "${REPLY}\n\nIt has no unit.", "evidence": "${DEF}"}`, `${REPLY} It has no unit.`, true],
+      [`{"reply": "${REPLY} A lone \\ stays.", "evidence": "${DEF}"}`, `${REPLY} A lone \\ stays.`, true],
+      [`{"reply": "${REPLY}", "evidence": "${DEF}", "items": [{"term": "raf`, REPLY, true],
+      [`{"reply": "${REPLY}", "evidence": "The paper never wrote this sentence.", "items": [{"term": "raf`, REPLY, false],
+      [`{"reply": "${REPLY} It has no un`, REPLY, false],
+    ];
+    for (const [raw, text, quoted] of shapes) {
+      explainCache.clear();
+      provider = providerStub(raw);
+      mocks.resolveProvider.mockReturnValue(provider);
+      const { turn } = (await json(await call(ask({ thread: thread1 })))) as { turn: Record<string, unknown> };
+
+      expect(turn.text, raw).toBe(text);
+      expect(turn.evidence, raw).toBe(quoted ? DEF : undefined);
+      expect(turn.peer, raw).toBe(quoted ? undefined : true);
+    }
+  });
+
+  it("answers both parts of a message with two questions: six sentences in the prompt and in what is kept", async () => {
+    const both = "1. The ratio is a share. It has no unit. It runs from 0 to 1. 2. The rate is a speed. Its unit is per second. A small one is slow.";
+    replyStub({ reply: `${both} One more is over.` });
+    const { turn } = (await json(await call(ask({ thread: [thread1[0], { role: "reader", text: "1. What is the ratio?\n2. What is the rate?" }] })))) as { turn: { text: string } };
+
+    expect(turn.text).toBe(both);
+    expect((JSON.parse(provider.generateJsonText.mock.calls[0][0].userPrompt) as { rules: string[] }).rules.join(" ")).toContain("at most six sentences (1,120 characters)");
+  });
+
   it("still refuses 422 a passage the body does not hold, with a thread", async () => {
     const response = await call(ask({ passage: "a sentence the paper never wrote", thread: thread1 }));
 
@@ -726,7 +758,7 @@ describe("POST /api/papers/[id]/explain — a reply that searches the web (P3-02
 
     expect(response.status).toBe(200);
     expect(provider.generateJsonText).toHaveBeenCalledTimes(1);
-    expect(modelArgs()).toMatchObject({ webSearch: true, tier: "small", maxTokens: 560 });
+    expect(modelArgs()).toMatchObject({ webSearch: true, tier: "small", maxTokens: 800 });
     expect(promptRules()).toContain("You may use web search for general background.");
     expect(promptRules()).not.toContain("Do not search the web");
     expect(body.turn).toEqual({ role: "peer", text: REPLY, evidence: DEF, evidenceWhere: "2 Methods", sectionId: "s2", page: 2, searched: true });
@@ -862,8 +894,8 @@ describe("POST /api/papers/[id]/explain — the long form (P3-07)", () => {
 
     expect((body.turn as { text: string }).text).toBe(lecture(3));
     expect(body.turn).not.toHaveProperty("detail");
-    // P4-01 commit 0 (§1h.12 (a)): a reply's budget, 400 -> 560.
-    expect(provider.generateJsonText.mock.calls[0][0].maxTokens).toBe(560);
+    // P4-01 commit 0 (§1h.12 (a)): a reply's budget, 400 -> 560; 800 since 2026-12-29.
+    expect(provider.generateJsonText.mock.calls[0][0].maxTokens).toBe(800);
     expect(promptRules()).toMatch(/three sentences/i);
     expect(promptRules()).not.toMatch(/eight sentences/i);
   });
