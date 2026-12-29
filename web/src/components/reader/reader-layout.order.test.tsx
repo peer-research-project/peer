@@ -364,8 +364,9 @@ describe("reader-layout.tsx source (P7-14)", () => {
   // P9-04 (X3): the one-column return ends with the strip and the panel it labels, side by side.
   // P10-04 (review 3.1): the map stands between the strip and the panel (JSX comments aside); the terms slot is
   // gone (P10-02).
-  it("one column: {p.tabs} stands directly before {p.map}, which stands directly before {panel}, after {common}", () => {
-    expect(navigation.slice(navigation.indexOf("{p.tabs}") + "{p.tabs}".length, navigation.indexOf("{p.map}")).trim()).toBe("");
+  // The owner, 2026-12-29: the map is one tab of two (`outline`: the map, or the map and the reader's bookmarks); it stands where the map stood.
+  it("one column: {p.tabs} stands directly before the map, which stands directly before {panel}, after {common}", () => {
+    expect(navigation.slice(navigation.indexOf("{p.tabs}") + "{p.tabs}".length, navigation.indexOf("{outline}")).trim()).toBe("");
     expect(centre.slice(centre.indexOf("{navigation}") + "{navigation}".length, centre.indexOf("{panel}"))
       .replace(/<\/Fragment>\s*:\s*null\}/, "").trim()).toBe("");
     expect(centre.indexOf("{navigation}")).toBeGreaterThan(centre.indexOf("{common}"));
@@ -374,7 +375,7 @@ describe("reader-layout.tsx source (P7-14)", () => {
   // P11-16, RE-AIMED from "the spread's panel: {p.decision} right after {p.title}, then {p.tabs}, and nothing after it": the left pane's fixed
   // zone is the title, the commands and the strip; its scroll zone the map, the plate and the details.
   it("shows paper details in the reading column1", () => {
-    expect(spread).toContain('left={{ whole: <div className={ZONE_INSET}>{p.map ??');
+    expect(spread).toContain('left={{ whole: <div className={ZONE_INSET}>{outline ??');
     expect(spread.indexOf('{p.title}')).toBeLessThan(spread.indexOf('{p.decision}'));
     expect(spread.indexOf('{p.decision}')).toBeLessThan(spread.indexOf('{p.tabs}'));
     expect(spread.indexOf('{p.tabs}')).toBeLessThan(spread.indexOf('{panel}'));

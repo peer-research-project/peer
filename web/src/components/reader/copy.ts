@@ -192,6 +192,21 @@ export const STANDING = {
   tuneHint: "Peer learns a little from the words of the questions you submit on papers. Off: it learns nothing from them.",
 } as const;
 
+/** The reader's bookmarks and highlights: the tab beside "Contents" (its name is the owner's, 2026-12-29), and the button left of Book view's arrows. */
+export const BOOKMARKS = {
+  /** Names the two tabs for a screen reader. */
+  strip: "Contents and bookmarks",
+  tab: "bookmark",
+  add: "Bookmark this page",
+  remove: "Remove the bookmark from this page",
+  bookmarks: "Bookmarks",
+  noBookmarks: "None in this paper yet. In Book view, press the bookmark button left of the arrows to keep the page you are on.",
+  highlights: "Highlights",
+  noHighlights: "None in this paper yet. Select words in the paper and press Highlight.",
+  removeOne: (words: string) => `Remove the bookmark at ${words}`,
+  lost: "These words are not in this version of the paper.",
+} as const;
+
 /**
  * P1-04 (§1f.12): the reading map under the question field. The role labels
  * are a reader's names for the section buckets; `body` (a heading Peer could

@@ -36,8 +36,23 @@ export function resolveTextPosition(point: TextPosition, doc: Document): { node:
   return last && offset === 0 ? { node: last, offset: last.length } : null;
 }
 
+/** How many times the page has ended the selection on purpose (`endSelection`). */
+let endings = 0;
+
+/**
+ * Ends the browser's selection because its job is done: a button of its window was pressed, or Escape. A card that opens at the same press narrows the text column, and
+ * the re-flow's hold puts back the selection it read before it (`restoreReadingInteraction`): the words were selected again, and their window came back with them. A
+ * selection read before an ending is therefore never put back.
+ */
+export function endSelection(): void {
+  endings += 1;
+  if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges();
+}
+
 export interface ReadingInteraction {
   selection: { anchor: TextPosition; focus: TextPosition } | null;
+  /** The count of deliberate endings when it was read. */
+  endings: number;
   field: { id: string; node: HTMLInputElement | HTMLTextAreaElement; start: number; end: number;
     direction: "forward" | "backward" | "none"; signature: string } | null;
 }
@@ -50,13 +65,13 @@ export function readReadingInteraction(doc: Document): ReadingInteraction {
   const field = active?.id && /^(INPUT|TEXTAREA)$/.test(active.tagName) && active.selectionStart !== null && active.selectionEnd !== null
     ? { id: active.id, node: active, start: active.selectionStart, end: active.selectionEnd,
       direction: active.selectionDirection ?? "none", signature: signature(active.value) } : null;
-  return { selection: anchor && focus ? { anchor, focus } : null, field };
+  return { selection: anchor && focus ? { anchor, focus } : null, endings, field };
 }
 
 /** Called only inside the bounded transaction, never to override newer input. */
 export function restoreReadingInteraction(saved: ReadingInteraction, doc: Document): void {
   const selection = doc.getSelection?.();
-  if (saved.selection && selection) {
+  if (saved.selection && saved.endings === endings && selection) {
     const anchor = resolveTextPosition(saved.selection.anchor, doc), focus = resolveTextPosition(saved.selection.focus, doc);
     if (anchor && focus && (selection.anchorNode !== anchor.node || selection.anchorOffset !== anchor.offset ||
       selection.focusNode !== focus.node || selection.focusOffset !== focus.offset)) {

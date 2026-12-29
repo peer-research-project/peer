@@ -90,6 +90,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { hasUserLlmOverride } from "@/lib/feed/ai-tier";
 import { setExplainOffer } from "@/lib/reader/explain-offer";
 import { explainRequestRange, explainTarget, sameExplainTarget } from "@/lib/reader/explain-range";
+import { holdPassage } from "@/lib/reader/held-passage";
 import { CARD_CONTENT_MIN_PX, EXPLAIN_WINDOW_ID, WINDOW_HEADER_PX, stackFrameIn, stackLayout, useWindows, type FloatingWindow } from "@/lib/reader/windows";
 import { placeInMargin, useMarginStore, type MarginRect } from "@/lib/reader/margin";
 import { isPageBlockId } from "@/lib/notes/anchor-blocks";
@@ -955,6 +956,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
   // would take into it: the reader's current selection, when it is not the passage already there.
   const placed = open?.selection ?? null;
   const offered = target !== null && (placed === null || !sameExplainTarget(target, placed)) ? target : null;
+  // The words the card explains stay lit while it stands, whatever the browser's selection does (the owner, 2026-12-29; `held-passage.ts`).
+  useEffect(() => (placed === null ? undefined : holdPassage(EXPLAIN_WINDOW_ID, placed)), [placed]);
   // P9-03b: the selection the window stands level with: the settled one, else the last one it followed (derived while
   // rendering, like `stale`, so the move is in the same paint as the selection).
   if (target !== null && target !== followed) setFollowed(target);
@@ -1155,7 +1158,7 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
     if (!message) return;
     const selection = open.selection;
     const thread = [firstAnswerMessage(open.status.answer), ...open.turns];
-    refocus.current = inputRef.current !== null && typeof document !== "undefined" && document.activeElement === inputRef.current;
+    refocus.current = true;
     setSession((current) => (current ? { ...current, reply: "pending" } : current));
     void onReply(asked(selection), thread, message)
       .catch((): ReplyResult => "unavailable")
@@ -1250,7 +1253,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
   }, [passageOpen]);
   useEffect(() => {
     const card = cardRef.current;
-    if (card && turnCount > 0) card.scrollTop = card.scrollHeight;
+    // The owner, 2026-12-29: with no turn yet, the first follow-up's "Peer is thinking…" and its failure line stood below the fold.
+    if (card && (turnCount > 0 || replyState === "pending" || replyState === "failed")) card.scrollTop = card.scrollHeight;
   }, [passageOpen, turnCount, replyState]);
 
   // The input grows to three lines as the reader types, and shrinks when it is cleared.
@@ -1261,7 +1265,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
     input.style.height = `${Math.min(input.scrollHeight, INPUT_MAX_HEIGHT)}px`;
   }, [draft]);
 
-  // A reply that arrives (or fails) hands the input back to a reader who sent from it.
+  // A reply that arrives (or fails) hands the input back to the reader who sent, by Enter or (the owner, 2026-12-29) by a press on Send, which
+  // takes the focus — not to one who has gone on meanwhile, to another control or to words selected in the paper.
   useEffect(() => {
     if (replyState === "pending") {
       wasPending.current = true;
@@ -1271,7 +1276,9 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
     wasPending.current = false;
     if (refocus.current) {
       refocus.current = false;
-      inputRef.current?.focus();
+      const at = document.activeElement;
+      const away = (at && at !== document.body && !cardRef.current?.contains(at)) || window.getSelection?.()?.type === "Range";
+      if (!away) inputRef.current?.focus();
     }
   }, [replyState]);
 

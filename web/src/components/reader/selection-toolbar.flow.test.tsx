@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // P11-13 (owner items 5 and 8; B P11-03 §2; ruling §1h.113): the selection's actions as a component — what it draws, what it
 // listens to, what it tells the thumb bar. The component runs on the minimal hook runtime (no DOM here), with a stubbed window and
 // document: the element tree it returns is inspected and the flag read. The margin is stubbed through `useMarginRect` (the real one
-// is a `useSyncExternalStore` over `margin.ts`'s store, which the runtime does not run; `placeInMargin` and the selector stay the
-// real ones). Every text and number is invented.
+// is a `useSyncExternalStore` over `margin.ts`'s store, which the runtime does not run; the selector stays the real one). Where the
+// group stands is `selection-toolbar.place.flow.test.tsx`'s. Every text and number is invented.
 const stub = vi.hoisted(() => ({ margin: null as unknown }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -20,27 +20,29 @@ import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { hookRuntime } from "@/test-support/hook-runtime";
 import { highlightOffered, setHighlightOffer } from "@/lib/reader/explain-offer";
-import { MARGIN_CARD_SELECTOR, type MarginRect } from "@/lib/reader/margin";
+import { type MarginRect } from "@/lib/reader/margin";
 import { useWindows } from "@/lib/reader/windows";
-import { SelectionToolbar, type ActionsPlace } from "./selection-toolbar";
+import { SelectionToolbar, type ToolbarPlace } from "./selection-toolbar";
 import type { ExplainSelection } from "./paper-body";
 
 const MARGIN: MarginRect = { left: 1080, width: 360, top: 48, bottom: 860 };
 
+/** Where the group stands over a first line at `top`: the height it is taken to have until it is drawn (46), and 6 px of room. */
+const over = (top: number) => top - 46 - 6;
+
 interface Look {
-  place: ActionsPlace | null;
+  place: ToolbarPlace | null;
   /** The handlers the view was given. */
   onHighlight: unknown;
 }
 type Box = { left: number; top: number; right: number; bottom: number };
 
 let measureTop = 400;
-let cards: Box[] = [];
-/** P11-38: cards as the page draws them (a header, its parts, a text), where a test needs the toolbar to read the headers; null: the plain boxes above. */
-let richCards: unknown[] | null = null;
+/** P11-38: the Explain card as the page draws it, where a test has one open. */
+let richCards: unknown[] = [];
 /** P11-38: whether the page's selection is collapsed (`window.getSelection().isCollapsed`). */
 let selectionCollapsed = false;
-/** P11-38: how many times the toolbar asked the browser to drop the selection (it never does: Explain this leaves the words drawn). */
+/** P11-38: how many times the browser was asked to drop the selection. */
 let selectionCleared = 0;
 let listeners: Map<string, Set<(event: unknown) => void>>;
 let observers: Array<{ callback: () => void; target: unknown; init: unknown; live: boolean }>;
@@ -63,11 +65,7 @@ function stubPage(width: number, height = 900) {
   vi.stubGlobal("document", {
     ...recorder(),
     documentElement: ROOT,
-    querySelectorAll: (selector: string) => {
-      asked.push(selector);
-      if (richCards !== null) return richCards;
-      return cards.map((box) => ({ getBoundingClientRect: () => ({ ...box, width: box.right - box.left, height: box.bottom - box.top }) }));
-    },
+    querySelectorAll: () => richCards,
   });
   vi.stubGlobal(
     "MutationObserver",
@@ -88,7 +86,6 @@ function stubPage(width: number, height = 900) {
     },
   );
 }
-const asked: string[] = [];
 
 const selection = (over: Partial<ExplainSelection> = {}): ExplainSelection => ({
   sectionIndex: 1,
@@ -108,7 +105,7 @@ type Props = Parameters<typeof SelectionToolbar>[0];
 const base = (over: Partial<Props> = {}): Props => ({ target: selection(), canExplain: true, onExplain: vi.fn(), onTakeNote: vi.fn(), ...over });
 
 const lookAt = (tree: ReactNode): Look => {
-  const element = tree as ReactElement<{ place: ActionsPlace; onHighlight: unknown }> | null;
+  const element = tree as ReactElement<{ place: ToolbarPlace; onHighlight: unknown }> | null;
   return element && typeof element === "object" && "props" in element ? { place: element.props.place, onHighlight: element.props.onHighlight } : { place: null, onHighlight: undefined };
 };
 
@@ -156,9 +153,7 @@ const read = (into: Look[]): Step => (ctx) => void into.push(lookAt(ctx.tree));
 beforeEach(() => {
   listeners = new Map();
   observers = [];
-  asked.length = 0;
-  cards = [];
-  richCards = null;
+  richCards = [];
   selectionCollapsed = false;
   selectionCleared = 0;
   measureTop = 400;
@@ -175,7 +170,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("SelectionToolbar — nothing in the margin until a selection (P11-13, rule 4; invariants 1 and 2)", () => {
+describe("SelectionToolbar — nothing until a selection (P11-13, rule 4; invariants 1 and 2)", () => {
   it("draws nothing and listens to nothing with no selection, margin or no margin: no pill, no scroll listener, no observer", async () => {
     for (const margin of [null, MARGIN]) {
       stub.margin = margin;
@@ -209,7 +204,7 @@ describe("SelectionToolbar — nothing in the margin until a selection (P11-13, 
       },
       wait,
     ]);
-    expect(seen[0].place?.mode).toBe("margin");
+    expect(seen[0].place).not.toBeNull();
     expect(seen[1].place).toBeNull();
     expect(listenerCount()).toBe(0);
     expect(observers.every((one) => !one.live)).toBe(true);
@@ -218,24 +213,7 @@ describe("SelectionToolbar — nothing in the margin until a selection (P11-13, 
   });
 });
 
-describe("SelectionToolbar — the place (P11-13, rule 2)", () => {
-  it("stands in the margin level with the selection's first line when a shell has registered one", async () => {
-    stub.margin = MARGIN;
-    const run = await scenario(base());
-    expect(run.last().place).toEqual({ mode: "margin", left: MARGIN.left + 8, top: 400, below: false });
-    run.mounted.unmount();
-  });
-
-  it("is the pill above the selection when there is no margin (the real page today, a window under 1024 px)", async () => {
-    stub.margin = null;
-    const run = await scenario(base());
-    const place = run.last().place!;
-    expect(place.mode).toBe("above");
-    expect(place.left).toBe(300);
-    expect(place.top).toBeLessThan(400);
-    run.mounted.unmount();
-  });
-
+describe("SelectionToolbar — where it is not drawn (P11-13, rule 2)", () => {
   it("draws nothing under 768 px, and while the selection is wholly out of view", async () => {
     stub.margin = MARGIN;
     stubPage(390);
@@ -248,31 +226,6 @@ describe("SelectionToolbar — the place (P11-13, rule 2)", () => {
     const away = await scenario(base());
     expect(away.last().place).toBeNull();
     away.mounted.unmount();
-  });
-
-  // P11-27 rule 1, RE-AIMED (§1c): was "…and goes above when one covers it, back to the margin when it goes". Same cards, same scrolls, same selector: the group
-  // stays in the margin all three times (ruling §1h.122); the cards are still asked for, through the margin's selector, to say when it stands over one.
-  it("asks the page for the open cards through the margin's selector, and stays in the margin when one covers it, and when it goes", async () => {
-    stub.margin = MARGIN;
-    const seen: Look[] = [];
-    const run = await scenario(base(), [
-      wait,
-      read(seen),
-      () => {
-        cards = [{ left: MARGIN.left, top: 380, right: MARGIN.left + MARGIN.width, bottom: 700 }];
-        fire("scroll");
-      },
-      read(seen),
-      () => {
-        cards = [];
-        fire("scroll");
-      },
-      read(seen),
-    ]);
-    expect(seen.map((look) => look.place?.mode)).toEqual(["margin", "margin", "margin"]);
-    expect(asked.length).toBeGreaterThan(0);
-    for (const selector of asked) expect(selector).toContain(MARGIN_CARD_SELECTOR);
-    run.mounted.unmount();
   });
 });
 
@@ -295,41 +248,44 @@ describe("SelectionToolbar — it measures again whenever the place can have mov
   }
 
   it("starts from where the selection is", async () => {
-    expect(await afterTrigger(() => {}, 400)).toEqual([400, 400]);
+    expect(await afterTrigger(() => {}, 400)).toEqual([over(400), over(400)]);
   });
 
   it("on a scroll (any scroller: the listener is a capture listener on the window)", async () => {
-    expect(await afterTrigger(() => fire("scroll"))).toEqual([400, 300]);
+    expect(await afterTrigger(() => fire("scroll"))).toEqual([over(400), over(300)]);
   });
 
   it("on a resize of the window", async () => {
-    expect(await afterTrigger(() => fire("resize"))).toEqual([400, 300]);
+    expect(await afterTrigger(() => fire("resize"))).toEqual([over(400), over(300)]);
   });
 
   it("on every change of the window stack: a sticky opened, raised or closed (after the cards have been drawn)", async () => {
-    expect(await afterTrigger(() => useWindows.getState().open({ id: "s1", kind: "sticky", title: "Note 1" }))).toEqual([400, 300]);
+    expect(await afterTrigger(() => useWindows.getState().open({ id: "s1", kind: "sticky", title: "Note 1" }))).toEqual([over(400), over(300)]);
   });
 
   it("on the page's reflow — the reserve the dock writes on the root element (the pill went stale after it)", async () => {
-    expect(await afterTrigger(() => observers.forEach((one) => one.live && one.callback()))).toEqual([400, 300]);
+    expect(await afterTrigger(() => observers.forEach((one) => one.live && one.callback()))).toEqual([over(400), over(300)]);
     const watched = observers.find((one) => one.target === ROOT);
     expect(watched).toBeDefined();
     expect(watched!.init).toMatchObject({ attributes: true });
   });
 
-  it("on the margin's own resize: the margin the shell registered moves, the group follows it", async () => {
+  // RE-AIMED (the owner, 2026-12-29): was "…the margin the shell registered moves, the group follows it". A divider drag re-wraps the text, so the words are what the group follows.
+  it("on the margin's own resize: a divider drag moves the text, and the group stays with the words", async () => {
     stub.margin = MARGIN;
     const seen: Look[] = [];
     const run = await scenario(base(), [
       wait,
       read(seen),
       (ctx) => {
+        measureTop = 300;
         stub.margin = { ...MARGIN, left: 900, width: 540 };
         ctx.rerender();
       },
+      wait,
       read(seen),
     ]);
-    expect(seen.map((look) => look.place?.left)).toEqual([MARGIN.left + 8, 908]);
+    expect(seen.map((look) => look.place?.top)).toEqual([over(400), over(300)]);
     run.mounted.unmount();
   });
 });
@@ -412,96 +368,26 @@ describe("SelectionToolbar — the third action and the phone's cell (P11-13, ru
 });
 
 // ── P11-27 (ruling §1h.122) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Rule 1: a card standing at the selection's height does not take the group out of the margin: it stands there, level, over the card, and says so
-// (`data-over-card`). Rule 2: a selection in a caption or a heading is offered Take notes and Highlight in the margin. Explain this was not offered for it (the explain route found a
-// passage in the paper's paragraphs only); since P11-42 (rule 2) it is, when the page can explain, as a paragraph's is.
-type Peek = { place: ActionsPlace | null; canExplain: unknown; overCard: unknown; onHighlight: unknown };
+// Rule 2: a selection in a caption or a heading is offered Take notes and Highlight. Explain this was not offered for it (the explain route found a passage in the paper's paragraphs
+// only); since P11-42 (rule 2) it is, when the page can explain, as a paragraph's is. (Rule 1, the group in the margin over a card, is retired: the owner, 2026-12-29.)
+type Peek = { place: ToolbarPlace | null; canExplain: unknown; onHighlight: unknown };
 const peek = (tree: ReactNode): Peek => {
-  const element = tree as ReactElement<{ place: ActionsPlace; canExplain: unknown; overCard: unknown; onHighlight: unknown }> | null;
+  const element = tree as ReactElement<{ place: ToolbarPlace; canExplain: unknown; onHighlight: unknown }> | null;
   return element && typeof element === "object" && "props" in element
-    ? { place: element.props.place, canExplain: element.props.canExplain, overCard: element.props.overCard, onHighlight: element.props.onHighlight }
-    : { place: null, canExplain: undefined, overCard: undefined, onHighlight: undefined };
+    ? { place: element.props.place, canExplain: element.props.canExplain, onHighlight: element.props.onHighlight }
+    : { place: null, canExplain: undefined, onHighlight: undefined };
 };
-const lookNow: (into: Peek[]) => Step = (into) => (ctx) => void into.push(peek(ctx.tree));
-
-describe("SelectionToolbar — over a card (P11-27 rule 1; ruling §1h.122)", () => {
-  const covering = { left: MARGIN.left, top: 380, right: MARGIN.left + MARGIN.width, bottom: 700 };
-
-  it("stays in the margin, level with the selection's first line, when a card stands at that height, and says it stands over the card", async () => {
-    stub.margin = MARGIN;
-    cards = [covering];
-    const run = await scenario(base());
-    const got = peek(run.trees[run.trees.length - 1]);
-    run.mounted.unmount();
-    expect(got.place).toEqual({ mode: "margin", left: MARGIN.left + 8, top: 400, below: false });
-    expect(got.overCard).toBe(true);
-  });
-
-  it("does not move when the card comes and goes under it, and the word over-card follows the card", async () => {
-    stub.margin = MARGIN;
-    const seen: Peek[] = [];
-    const run = await scenario(base(), [
-      wait,
-      lookNow(seen),
-      () => {
-        cards = [covering];
-        fire("scroll");
-      },
-      lookNow(seen),
-      () => {
-        cards = [{ ...covering, top: 600, bottom: 800 }];
-        fire("scroll");
-      },
-      lookNow(seen),
-      () => {
-        cards = [];
-        fire("scroll");
-      },
-      lookNow(seen),
-    ]);
-    run.mounted.unmount();
-    expect(seen.map((one) => one.place?.mode)).toEqual(["margin", "margin", "margin", "margin"]);
-    expect(seen.map((one) => one.place?.top)).toEqual([400, 400, 400, 400]);
-    expect(seen.map((one) => one.overCard)).toEqual([false, true, false, false]);
-  });
-
-  it("stays in the margin at every height of the first line with a card over the whole band", async () => {
-    stub.margin = MARGIN;
-    cards = [{ left: MARGIN.left, top: MARGIN.top, right: MARGIN.left + MARGIN.width, bottom: MARGIN.bottom }];
-    const tops: Array<number | undefined> = [];
-    const modes: Array<string | undefined> = [];
-    for (const at of [60, 200, 330, 520, 700, 820]) {
-      measureTop = at;
-      const run = await scenario(base());
-      const got = peek(run.trees[run.trees.length - 1]);
-      run.mounted.unmount();
-      modes.push(got.place?.mode);
-      tops.push(got.place?.top);
-    }
-    expect(modes).toEqual(["margin", "margin", "margin", "margin", "margin", "margin"]);
-    expect(tops[2]).toBe(330);
-  });
-
-  it("is still the pill above the selection where there is no margin, with a card or without one", async () => {
-    stub.margin = null;
-    cards = [covering];
-    const run = await scenario(base());
-    const got = peek(run.trees[run.trees.length - 1]);
-    run.mounted.unmount();
-    expect(got.place?.mode).toBe("above");
-  });
-});
 
 describe("SelectionToolbar — a selection in a caption or a heading (P11-27 rule 2)", () => {
   const block = (kind: "heading" | "caption") => selection({ sectionIndex: 1, paragraphIndex: kind === "heading" ? 4 : 5, paragraphId: kind === "heading" ? "paper-section-1-p4" : "paper-section-1-p5", source: "paper", block: kind } as Partial<ExplainSelection>);
 
-  it("is offered Take notes and Highlight in the margin, level with the selection: the group stands as it does for a paragraph", async () => {
+  it("is offered Take notes and Highlight, right over the selection: the group stands as it does for a paragraph", async () => {
     stub.margin = MARGIN;
     for (const kind of ["heading", "caption"] as const) {
       const run = await scenario(base({ target: block(kind), onHighlight: vi.fn(), canHighlight: true }));
       const got = peek(run.trees[run.trees.length - 1]);
       run.mounted.unmount();
-      expect(got.place).toEqual({ mode: "margin", left: MARGIN.left + 8, top: 400, below: false });
+      expect(got.place).toEqual({ left: 300, top: over(400), below: false });
       expect(typeof got.onHighlight, kind).toBe("function");
     }
   });
@@ -519,7 +405,7 @@ describe("SelectionToolbar — a selection in a caption or a heading (P11-27 rul
       cannot.mounted.unmount();
       expect(yes.canExplain, kind).toBe(true);
       expect(typeof yes.onHighlight, kind).toBe("function");
-      expect(yes.place?.mode, kind).toBe("margin");
+      expect(yes.place, kind).not.toBeNull();
       expect(no.canExplain, kind).toBe(false);
     }
   });
@@ -541,10 +427,9 @@ describe("SelectionToolbar — a selection in a caption or a heading (P11-27 rul
 // Rule 1: a press of Explain this ends the group's job, as Take notes and Highlight already do (they clear the selection, so the group goes with it): once
 // pressed — by its button, or by `e` / the thumb bar, which the toolbar sees as the Explain card now holding the selection's passage — the group is gone until
 // the reader makes a NEW selection, and the selection is ended with it (the card keeps its quote: P11-40's Escape would otherwise spend its first press on it); a new
-// object from the page, a drag that selects the same words again and a double click bring the group back; a press that changes no selection does not. Below 1024 px
-// nothing changes.
-// Rule 2: the group never covers a card's header; the cards' headers are read from the page when the group is placed.
-const viewOf = (tree: ReactNode) => (tree && typeof tree === "object" && "props" in tree ? (tree as ReactElement<{ onExplain: () => void; place: ActionsPlace & { clear?: string } }>).props : null);
+// object from the page, a drag that selects the same words again and a double click bring the group back; a press that changes no selection does not. The owner,
+// 2026-12-29: every button does it, and so it is above the selection too (a window with no margin, under 1024 px), where the pill used to stand until a click elsewhere.
+const viewOf = (tree: ReactNode) => (tree && typeof tree === "object" && "props" in tree ? (tree as ReactElement<{ onExplain: () => void; place: ToolbarPlace }>).props : null);
 const fireWith = (type: string, event: unknown) => [...(listeners.get(type) ?? [])].forEach((listener) => listener(event));
 const press: Step = (ctx) => void viewOf(ctx.tree)?.onExplain();
 const newSelection = (over: Partial<ExplainSelection> = {}): Step => (ctx) => {
@@ -571,12 +456,6 @@ const fakeNode = (spec: Part): Record<string, unknown> => {
     getBoundingClientRect: () => fakeBox(spec.box),
   };
 };
-const fakeCard = (kind: string, box: Box, head: Part) => ({
-  getAttribute: (name: string) => (name === "data-margin-card" ? kind : null),
-  getBoundingClientRect: () => fakeBox(box),
-  firstElementChild: fakeNode(head),
-  querySelector: () => null,
-});
 const explainCard = (passage: string, title: Box = { left: 1145, top: 407, right: 1424, bottom: 423 }) => {
   const x = fakeNode({ tag: "button", box: { left: 1097, top: 397, right: 1133, bottom: 433 }, kids: [{ tag: "svg", box: { left: 1105, top: 405, right: 1125, bottom: 425 } }] });
   const row = fakeNode({ tag: "div", box: { left: 1097, top: 397, right: 1424, bottom: 433 }, kids: [{ tag: "p", box: title, text: "Explain this" }] });
@@ -592,16 +471,6 @@ const explainCard = (passage: string, title: Box = { left: 1145, top: 407, right
     querySelector: (selector: string) => (selector === "[data-explain-close]" ? x : null),
   };
 };
-const stickyCard = () =>
-  fakeCard("sticky", { left: 1080, top: 380, right: 1440, bottom: 640 }, {
-    tag: "div",
-    box: { left: 1080, top: 380, right: 1440, bottom: 420 },
-    kids: [
-      { tag: "button", box: { left: 1080, top: 380, right: 1400, bottom: 420 }, kids: [{ tag: "span", box: { left: 1092, top: 392, right: 1140, bottom: 408 }, text: "NOTE 1" }, { tag: "span", box: { left: 1148, top: 392, right: 1330, bottom: 408 }, text: "The rafting ratio rose" }] },
-      { tag: "button", box: { left: 1400, top: 380, right: 1440, bottom: 420 }, text: "×" },
-    ],
-  });
-
 describe("SelectionToolbar — a press of Explain this puts the group away (P11-38 rule 1)", () => {
   it("is gone once the button is pressed: the page's explain action ran once, and the group is not drawn", async () => {
     stub.margin = MARGIN;
@@ -720,17 +589,11 @@ describe("SelectionToolbar — a press of Explain this puts the group away (P11-
     expect(selectionCleared).toBe(1);
   });
 
-  it("does not end it for a card that already held the passage when the selection came, nor where there is no margin (the pill: below 1024 px nothing changes)", async () => {
+  it("does not end it for a card that already held the passage when the selection came", async () => {
     stub.margin = MARGIN;
     richCards = [explainCard(PASSAGE)];
     const held = await scenario(base(), [wait, () => fire("scroll"), wait]);
     held.mounted.unmount();
-    expect(selectionCleared).toBe(0);
-
-    richCards = null;
-    stub.margin = null;
-    const pill = await scenario(base(), [wait, press, wait]);
-    pill.mounted.unmount();
     expect(selectionCleared).toBe(0);
   });
 
@@ -803,86 +666,37 @@ describe("SelectionToolbar — a press of Explain this puts the group away (P11-
     expect(listenerCount()).toBe(0);
   });
 
-  it("changes nothing below 1024 px: the pill above the selection stands after the press, as it did", async () => {
-    stub.margin = null;
-    const shown: boolean[] = [];
-    const run = await scenario(base(), [wait, press, drawn(shown), () => fire("scroll"), drawn(shown)]);
-    run.mounted.unmount();
-    expect(shown).toEqual([true, true]);
-  });
-});
-
-describe("SelectionToolbar — never over a card's header (P11-38 rule 2)", () => {
-  it("reads the headers of the cards in the page and stands below a sticky's header the level place would cover; back level when the card goes", async () => {
-    stub.margin = MARGIN;
-    const seen: Look[] = [];
-    const run = await scenario(base(), [
-      wait,
-      read(seen),
-      () => {
-        richCards = [stickyCard()];
-        fire("scroll");
-      },
-      read(seen),
-      () => {
-        richCards = [];
-        fire("scroll");
-      },
-      read(seen),
-    ]);
-    run.mounted.unmount();
-    expect(seen.map((look) => look.place?.top)).toEqual([400, 420, 400]);
-    expect((seen[1].place as { clear?: string }).clear).toBe("below");
-    expect(seen[0].place).toEqual({ mode: "margin", left: MARGIN.left + 8, top: 400, below: false });
-    expect(seen[2].place).toEqual({ mode: "margin", left: MARGIN.left + 8, top: 400, below: false });
+  // RE-AIMED (the owner, 2026-12-29): was "changes nothing below 1024 px: the pill above the selection stands after the press, as it did", with the selection kept.
+  it("puts the pill above the selection away too, and ends the selection: a window with no margin, and one whose cards stand along its foot", async () => {
+    for (const margin of [null, { left: 8, width: 884, top: 480, bottom: 860, presentation: "bottom" as const }]) {
+      stub.margin = margin;
+      selectionCleared = 0;
+      const shown: boolean[] = [];
+      const run = await scenario(base(), [wait, drawn(shown), press, drawn(shown), () => fire("scroll"), drawn(shown)]);
+      run.mounted.unmount();
+      expect(shown).toEqual([true, false, false]);
+      expect(selectionCleared).toBe(1);
+    }
   });
 
-  // P11-38 follow-up, RE-AIMED (§1c): was "stands below the explain card's header block, whose X the level place would have covered, from the first frame" (top 503, the block's foot).
-  // The header is the card's top row now: its foot is 433.
-  it("stands below the explain card's top row, whose X the level place would have covered, from the first frame", async () => {
-    stub.margin = MARGIN;
-    richCards = [explainCard("Some other passage of the paper.")];
-    const run = await scenario(base());
-    const got = run.last().place as ActionsPlace & { clear?: string };
-    run.mounted.unmount();
-    expect(got.top).toBe(433);
-    expect(got.clear).toBe("below");
-    expect(got.left).toBe(MARGIN.left + 8);
-  });
-
-  it("measures the headers again when the stack changes (a card opened, raised or closed), as it measures the cards", async () => {
-    stub.margin = MARGIN;
-    const seen: Look[] = [];
-    const run = await scenario(base(), [
-      wait,
-      read(seen),
-      () => {
-        richCards = [stickyCard()];
-        useWindows.getState().open({ id: "s1", kind: "sticky", title: "Note 1" });
-      },
-      wait,
-      read(seen),
-    ]);
-    run.mounted.unmount();
-    expect(seen.map((look) => look.place?.top)).toEqual([400, 420]);
-  });
-
-  it("asks the page only through the margin's selector, for the cards and their headers together", async () => {
-    stub.margin = MARGIN;
-    richCards = [stickyCard()];
-    const run = await scenario(base());
-    run.mounted.unmount();
-    expect(asked.length).toBeGreaterThan(0);
-    for (const selector of asked) expect(selector).toBe(MARGIN_CARD_SELECTOR);
-  });
-
-  it("changes nothing where there is no margin: the pill above the selection, whatever header stands", async () => {
-    stub.margin = null;
-    richCards = [stickyCard()];
-    const run = await scenario(base());
-    const got = run.last().place!;
-    run.mounted.unmount();
-    expect(got.mode).toBe("above");
-    expect((got as { clear?: string }).clear).toBeUndefined();
+  it("is put away by every other button as well, once its action has run on the selection", async () => {
+    const buttons = ["onTakeNote", "onHighlight", "onBold", "onCircle"] as const;
+    for (const margin of [null, MARGIN]) {
+      stub.margin = margin;
+      for (const button of buttons) {
+        const act = vi.fn();
+        const target = selection();
+        const shown: boolean[] = [];
+        const run = await scenario(base({ target, canHighlight: true, onHighlight: vi.fn(), onBold: vi.fn(), onCircle: vi.fn(), [button]: act }), [
+          wait,
+          drawn(shown),
+          (ctx) => (viewOf(ctx.tree) as unknown as Record<string, () => void>)[button](),
+          drawn(shown),
+        ]);
+        run.mounted.unmount();
+        expect(act).toHaveBeenCalledExactlyOnceWith(target);
+        expect(shown, button).toEqual([true, false]);
+      }
+    }
   });
 });

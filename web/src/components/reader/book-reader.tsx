@@ -1,11 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { IconBook, IconArrowRight } from "@/components/icons";
+import { createPortal, flushSync } from "react-dom";
+import { IconArrowRight, IconBook, IconBookmark } from "@/components/icons";
+import { keepBookPlace } from "@/lib/reader/book-place";
+import { bringIntoWindow } from "@/lib/reader/book-window";
+import { bookmarksOnShow, readBookmark } from "@/lib/reader/bookmarks";
+import { useBookmarks, useBookmarksStore } from "@/store/bookmarks";
 import { useReaderPanesStore } from "@/store/reader-panes";
 import { READING_SCALE_STEPS, useReadingPrefsStore } from "@/store/reading-prefs";
 import { withZoomTransition } from "@/lib/theme";
+import { BOOKMARKS } from "./copy";
 import "./book-reader.css";
 
 const GAP = 64;
@@ -30,7 +35,14 @@ export function bookSpreadOffset(width: number, gap: number, page: number) {
   return Math.max(0, page - 1) * (width + gap);
 }
 
-export function BookReader({ children, available, showingPaper = true, onEnter }: { children: ReactNode; available: boolean; showingPaper?: boolean; onEnter?: () => void }) {
+export function BookReader({ children, paperId, available, showingPaper = true, onEnter }: {
+  children: ReactNode;
+  /** Whose bookmarks the button keeps; without it there is no button. */
+  paperId?: string;
+  available: boolean;
+  showingPaper?: boolean;
+  onEnter?: () => void;
+}) {
   const [active, setActive] = useState(false);
   const [immersive, setImmersive] = useState(false);
   const [position, setPosition] = useState({ page: 1, pages: 1 });
@@ -42,8 +54,13 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
   const turnAnimation = useRef<Animation | null>(null);
   const pendingPage = useRef<number | null>(null);
   const scrollRequested = useRef(false);
-  const restoreAnchor = useRef<{ node: HTMLElement; fraction: number } | null>(null);
   const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [place] = useState(keepBookPlace);
+  // Beside a card the book may open at an odd column: its first page is then blank.
+  const [shifted, setShifted] = useState(false);
+  const bookmarks = useBookmarks(paperId);
+  /** The bookmarks that stand on the spread on show. */
+  const [marked, setMarked] = useState<string[]>([]);
   const leftPinned = useReaderPanesStore((state) => state.leftPinned);
   const scaleIndex = useReadingPrefsStore((state) => state.scaleIndex);
   const increaseScale = useReadingPrefsStore((state) => state.increaseScale);
@@ -75,11 +92,32 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
       ? old : { width, gap, pages: metrics.pages });
   }, []);
 
+  // After every scroll, and whenever the book is paged again (its text, its width or its height
+  // changed), the reader's place is kept: see `lib/reader/book-place.ts`.
+  const follow = useCallback(() => {
+    const el = pagesRef.current;
+    const columns = el?.querySelector<HTMLElement>("#paper-body > section");
+    if (el && columns && pendingPage.current === null) {
+      const paged = () => flushSync(update);
+      place.follow(el, {
+        step: el.clientWidth + pageGap(el),
+        height: columns.clientHeight,
+        beside: el.closest("[data-split]") !== null,
+        shifted: bookRef.current?.dataset.shifted === "true",
+        paged,
+        shift: (on) => { flushSync(() => setShifted(on)); paged(); },
+        show: (top, bottom) => { if (bookRef.current) bringIntoWindow(bookRef.current, el, top, bottom); },
+        scrollBy: (dy) => window.scrollBy({ top: dy, behavior: "instant" }),
+      });
+    }
+    update();
+  }, [place, update]);
+
   useEffect(() => {
     const el = pagesRef.current;
     if (!enabled || !el) return;
     const sheet = sheetRef.current;
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(follow);
     observer.observe(el);
     const content = el.firstElementChild;
     if (content) observer.observe(content);
@@ -100,20 +138,20 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
       // Measure after both have settled, including in a background tab.
       observeBlocks();
       clearTimeout(reflowTimer);
-      reflowTimer = setTimeout(update, 150);
+      reflowTimer = setTimeout(follow, 150);
     });
     const scale = el.closest(".reading-scaled");
     if (scale) mutations.observe(scale, { attributes: true, attributeFilter: ["style"] });
     if (content) mutations.observe(content, { childList: true, characterData: true, subtree: true });
     const frame = requestAnimationFrame(() => {
-      update();
+      follow();
       if (scrollRequested.current) {
         scrollRequested.current = false;
         bookRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
       }
     });
-    el.addEventListener("load", update, true);
-    void document.fonts.ready.then(update);
+    el.addEventListener("load", follow, true);
+    void document.fonts.ready.then(follow);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -125,59 +163,22 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
       pendingPage.current = null;
       if (sheet) { sheet.style.visibility = "hidden"; sheet.replaceChildren(); }
       underlayRef.current?.replaceChildren();
-      el.removeEventListener("load", update, true);
+      el.removeEventListener("load", follow, true);
+      place.clear();
+      setShifted(false);
     };
-  }, [enabled, update]);
-
-  // Preserve the first visible paragraph as the spread reflows on entry and exit.
-  const setImmersiveView = useCallback((next: boolean) => {
-    const el = pagesRef.current;
-    if (el) {
-      const viewport = el.getBoundingClientRect();
-      restoreAnchor.current = null;
-      for (const node of el.querySelectorAll<HTMLElement>("#paper-body p, #paper-body h3")) {
-        const fragments = [...node.getClientRects()];
-        const visible = fragments.findIndex((rect) => rect.right > viewport.left && rect.left < viewport.right && rect.bottom > viewport.top && rect.top < viewport.bottom);
-        if (visible >= 0) {
-          restoreAnchor.current = { node, fraction: visible / fragments.length };
-          break;
-        }
-      }
-    }
-    setImmersive(next);
-  }, []);
-
-  useEffect(() => {
-    const el = pagesRef.current;
-    if (!enabled || !el) return;
-    const frame = requestAnimationFrame(() => {
-      const anchor = restoreAnchor.current;
-      restoreAnchor.current = null;
-      if (anchor?.node.isConnected) {
-        const fragments = anchor.node.getClientRects();
-        const rect = fragments[Math.min(fragments.length - 1, Math.floor(anchor.fraction * fragments.length))];
-        if (rect) {
-          const viewport = el.getBoundingClientRect();
-          const step = el.clientWidth + pageGap(el);
-          const offset = el.scrollLeft + rect.left - viewport.left;
-          el.scrollTo({ left: Math.max(0, Math.floor((offset + 1) / step) * step), behavior: "instant" });
-        }
-      }
-      update();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [enabled, immersive, update]);
+  }, [enabled, place, follow]);
 
   useEffect(() => {
     if (!immersive) return;
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       event.preventDefault();
-      setImmersiveView(false);
+      setImmersive(false);
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [immersive, setImmersiveView]);
+  }, [immersive]);
 
   const toggle = () => {
     if (!enabled) {
@@ -215,6 +216,7 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
     const commit = () => {
       el.scrollTo({ left: bookSpreadOffset(el.clientWidth, pageGap(el), next), behavior: "instant" });
       pendingPage.current = null;
+      place.hold(el, { step: el.clientWidth + pageGap(el) });
       update();
     };
     if (!sheet || typeof sheet.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -275,12 +277,39 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
         turnAnimation.current = null;
       };
     };
-  }, [update]);
+  }, [place, update]);
+
+  // Which bookmarks are on show changes with the spread, the layout and the list. Read once they have settled:
+  // a divider being dragged pages the book again on every frame.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const el = pagesRef.current;
+      setMarked((old) => {
+        const now = enabled && el && bookmarks.length > 0 ? bookmarksOnShow(el, bookmarks) : [];
+        return now.join() === old.join() ? old : now;
+      });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [enabled, bookmarks, position, geometry, shifted]);
+
+  const toggleBookmark = () => {
+    const el = pagesRef.current;
+    if (!el || paperId === undefined) return;
+    if (pendingPage.current !== null) {
+      // A page is still turning: it is the one the reader sees coming that is meant.
+      el.scrollTo({ left: bookSpreadOffset(el.clientWidth, pageGap(el), pendingPage.current), behavior: "instant" });
+    }
+    const here = bookmarksOnShow(el, bookmarks);
+    const store = useBookmarksStore.getState();
+    if (here.length > 0) return store.remove(paperId, here);
+    const place = readBookmark(el);
+    if (place) store.add(paperId, place);
+  };
 
   // Focus and browser find can scroll to an arbitrary pixel, bypassing CSS
   // snap. Settle back on a complete spread after any horizontal movement.
   const onScroll = () => {
-    update();
+    follow();
     if (snapTimer.current) clearTimeout(snapTimer.current);
     snapTimer.current = setTimeout(() => {
       const el = pagesRef.current;
@@ -305,7 +334,7 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
   </button>;
   const toolbar = canBook && <div className={`reader-book-toolbar${enabled ? " reader-book-local-toolbar" : ""}`}>
         <div className="reader-book-mode-group">{modeButton}
-        {enabled && <button type="button" className="reader-book-mode reader-book-immersive-toggle" aria-pressed={immersive} onClick={() => setImmersiveView(!immersive)}>
+        {enabled && <button type="button" className="reader-book-mode reader-book-immersive-toggle" aria-pressed={immersive} onClick={() => setImmersive(!immersive)}>
           <span aria-hidden="true">{immersive ? "↙" : "⤢"}</span> {immersive ? "Exit immersive" : "Immersive"}
         </button>}</div>
         {enabled && <div className="reader-book-navigation" aria-label="Book pages">
@@ -313,16 +342,19 @@ export function BookReader({ children, available, showingPaper = true, onEnter }
             <button type="button" aria-label="Smaller text" title="Smaller text" disabled={scaleIndex <= 0} onClick={() => withZoomTransition(decreaseScale)}>A<span aria-hidden="true">−</span></button>
             <button type="button" aria-label="Larger text" title="Larger text" disabled={scaleIndex >= READING_SCALE_STEPS.length - 1} onClick={() => withZoomTransition(increaseScale)}>A<span aria-hidden="true">+</span></button>
           </div>
+          {paperId !== undefined && <button type="button" className="reader-book-bookmark" aria-pressed={marked.length > 0} aria-label={marked.length > 0 ? BOOKMARKS.remove : BOOKMARKS.add}
+            title={marked.length > 0 ? BOOKMARKS.remove : BOOKMARKS.add} onClick={toggleBookmark}><IconBookmark size={16} filled={marked.length > 0} /></button>}
           <button type="button" aria-label="Previous pages" disabled={position.page <= 1} onClick={() => turn(-1)}><span aria-hidden="true">←</span></button>
           <span aria-live="polite">{position.page} / {position.pages}</span>
           <button type="button" aria-label="Next pages" disabled={position.page >= position.pages} onClick={() => turn(1)}><IconArrowRight size={16} /></button>
         </div>}
       </div>;
   return (
-    <div ref={bookRef} className="reader-book" data-active={enabled} data-immersive={enabled && immersive}>
+    <div ref={bookRef} className="reader-book" data-active={enabled} data-immersive={enabled && immersive} data-shifted={enabled && shifted}>
       {enabled ? toolbar : toolbarTarget ? createPortal(toolbar, toolbarTarget) : toolbar}
       <div className="reader-book-stage">
       <div ref={pagesRef} className="reader-book-pages" onScroll={enabled ? onScroll : undefined}
+        onClickCapture={enabled ? (event) => place.press(event.currentTarget, { step: event.currentTarget.clientWidth + pageGap(event.currentTarget) }, event) : undefined}
         onKeyDown={onKeyDown} tabIndex={enabled ? 0 : undefined}
         role={enabled ? "region" : undefined} aria-label={enabled ? "Paper pages. Use left and right arrow keys to turn pages." : undefined}>
         {children}

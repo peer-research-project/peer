@@ -14,7 +14,7 @@ vi.mock("@/store/reading-prefs", async (original) => {
 import { type ReactElement } from "react";
 import { stagedRuntime } from "@/test-support/staged-runtime";
 import { createReflowPage } from "@/test-support/reflow-page";
-import { readReadingInteraction, restoreReadingInteraction, resolveTextPosition, textPosition } from "@/lib/reader/reading-position";
+import { endSelection, readReadingInteraction, restoreReadingInteraction, resolveTextPosition, textPosition } from "@/lib/reader/reading-position";
 import { ReaderLayout } from "./reader-layout";
 import { ReaderShell } from "./reader-shell";
 
@@ -162,6 +162,33 @@ describe("P12-15 ReaderLayout lifetime with reconstructed text and inputs", () =
     expect(readReadingInteraction(page.doc as unknown as Document).selection).toEqual(saved);
     page.change(true, 646);
     expect(readReadingInteraction(page.doc as unknown as Document).selection).toEqual(saved);
+    page.stop();
+  });
+  // The owner, 2026-12-29: a press of a button of the selection's window ends the selection, and the card it opens re-flows the text. The hold read the selection before the press.
+  it("does not put back a selection that was ended on purpose before the re-flow, and still puts back one made after it", () => {
+    const page = open(); page.select(false);
+    const cleared = vi.fn(() => { page.selected.anchorNode = page.selected.focusNode = null; });
+    Object.assign(window, { getSelection: () => ({ removeAllRanges: cleared }) });
+    const read = readReadingInteraction(page.doc as unknown as Document);
+    endSelection();
+    expect(cleared).toHaveBeenCalledTimes(1);
+    restoreReadingInteraction(read, page.doc as unknown as Document);
+    expect(page.selected.anchorNode).toBeNull();
+
+    const next = page.select(true);
+    const readAfter = readReadingInteraction(page.doc as unknown as Document);
+    page.selected.anchorNode = page.selected.focusNode = null;
+    restoreReadingInteraction(readAfter, page.doc as unknown as Document);
+    expect(next).not.toBeNull();
+    expect(readReadingInteraction(page.doc as unknown as Document).selection).toEqual(next);
+    page.stop();
+  });
+  it("leaves the selection ended through the re-flow itself: the card a press opened narrows the column, and the words are not selected again", () => {
+    const page = open(); page.select(false);
+    Object.assign(window, { getSelection: () => ({ removeAllRanges() {} }) });
+    endSelection();
+    page.change(false, 350);
+    expect(readReadingInteraction(page.doc as unknown as Document).selection).toBeNull();
     page.stop();
   });
   it("restores only a replaced stable-ID question's focus/caret/draft", () => {

@@ -49,6 +49,12 @@ const SECTIONS = [
     ],
   },
   {
+    label: "Your bookmarks",
+    body: [
+      "A bookmark you set in a paper — its place, the heading above it and the first words there — is kept only in this browser. Peer never sends it to its servers, and signing in does not copy it into your account. Signing out leaves it in place; remove it in the paper's bookmark tab, or clear site data to delete them all. The highlights that tab lists are part of your notes.",
+    ],
+  },
+  {
     // P5-01: written from `remoteProfilePayload` (profile-sync.tsx), which leaves the
     // standing-questions field out, `logOut` (store/profile.ts), which resets the profile, and
     // the chip group (`question-field.tsx`), which adds a line only when pressed. The test

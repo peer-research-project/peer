@@ -1,10 +1,18 @@
-/* Paper prose: a comfortable measure with a steady ragged edge. Scale follows
-   the reader's existing A/A controls without changing their saved preference. */
+/* Paper prose: a comfortable measure, set full (the owner, 2026-12-29), with
+   words broken at the line's end so the gaps between them stay even. Scale follows
+   the reader's existing A/A controls without changing their saved preference.
+   The page-turn's copies in book-reader.css are set the same. */
 .reading-scaled #paper-body section[id^="paper-section-"] > div {
   font-size: calc(17px * var(--reading-scale, 1));
   line-height: 1.72;
   max-width: 34em;
   color: color-mix(in srgb, var(--color-text) 72%, var(--color-text-muted));
+  text-align: justify;
+  hyphens: auto;
+}
+/* Only the sentences. `:where` has no weight, so a rule of their own (a centred
+   formula, a table's numbers) still decides. */
+:where(#paper-body, [data-book-snapshot-body]) :where(figure, table, pre, button, .reader-equation) {
   text-align: left;
   hyphens: manual;
 }
@@ -78,6 +86,7 @@
   text-align: left;
   hyphens: manual;
 }
+.reader-abstract-prose { text-align: justify; hyphens: auto; }
 .reader-lead-prose { font-size: calc(19px * var(--reading-scale, 1)); }
 .reader-abstract-prose p + p { margin-top: 1.3em; }
 .reader-related-list > li { padding: 12px 0; border-bottom: 1px solid var(--color-border-strong); }

@@ -22,18 +22,11 @@
 // Highlight. Highlight is drawn only where the page hands a handler (`onHighlight`) and says the selection can be highlighted
 // (`canHighlight`); until the page passes them it is absent. Highlight needs no key: it is a Tier 0 act.
 //
-// P11-13 (rule 2): the three stand in the right margin (`lib/reader/margin.ts`, C P11-10), one under the other, level with the
-// selection's first line, 8 px in from the margin's left edge (`actionsPlace`). Where there is no margin — a window under 1024 px,
-// a page without the shell — or an open card covers that place (4 px of slack, 12 px of hysteresis against a flicker), the group
-// is today's pill above the selection, in a row. Under 768 px nothing is drawn. The margin is empty with no selection and the
-// toolbar reserves nothing: it draws only while a settled selection stands, and measures again as the page scrolls and resizes,
-// when the margin is resized, whenever the window stack changes and when the page reflows (the dock's reserve; defect (b)).
-//
-// P11-27 rule 1 (owner item 5; round 1's walk X-1, BACKLOG-96; ruling §1h.122, which amends §1h.113 (b) O-2): the group never leaves the margin. With a margin
-// registered it stands there, level with the selection's first line, whatever card stands at that height — over the card, above it in z-order (`z-[70]`, over the
-// stack's cards), on its own surface (the theme's surface, a border, a shadow), its buttons whole — and never over the centre column's words. The pill above the
-// selection (and its slack to a card and its hysteresis between two modes) is gone where a margin stands; it is the group of a window with no margin (under 1024 px)
-// and nothing else. `data-over-card` says when the group stands over a card, so the page and a measurement can tell.
+// The owner, 2026-12-29 ("the window for function options … should be right next to the selected words"): the group stands beside the words at every width, as one row just
+// above the selection's first line, beginning where its words begin, or under its last line where there is no room above; never over the words. It keeps to the left of
+// the cards that stand at the right of the text. From 1024 px it used to stand in the reader's margin, over the cards (P11-13 rule 2, P11-27 rule 1, P11-38 rule 2, P11-49);
+// that is retired for it. The code those rules made — reading what a card holds and standing clear of it (`readCardObstacles`, `clearOfHeaders`) — is the highlight
+// strip's now (`components/notes/highlight-strip-host.tsx`), which still stands in the margin.
 //
 // P11-27 rule 2 (X-4): a selection in a figure's caption or a section's heading is offered Take notes and Highlight like a paragraph's. Explain this was not offered
 // for it then: the explain route found a passage in the paper's paragraphs only (`lib/papers/explain.ts`, `locatePassage`), so it answered "not in the paper".
@@ -42,32 +35,16 @@
 // P11-38 rule 1 (owner item 5, "一旦点击其中一个，就会显示其中一个的功能"; round 2's walk X-5; ruling §1h.138 (a)): a press of Explain this ends the group's job, as Take notes and
 // Highlight already do (they clear the selection, so the group goes with it). Once pressed — by the button, or by `e`, which the toolbar sees as the Explain card
 // now holding the selection's passage — the group is gone until the reader makes a NEW selection. The press also ends the selection, as Take notes and Highlight do
-// (`dropSelection`: the browser's ranges go, and with them the page's hold on it): the card keeps its quote and keeps level with the paragraph (the page's selection
+// (`endSelection`: the browser's ranges go, and with them the page's hold on it): the card keeps its quote and keeps level with the paragraph (the page's selection
 // measures its own copy of the range), and Escape's first press is the card's — the page counts a selection as standing while it holds one (P11-40, ruling §1h.138 (c)),
 // so a quiet selection left behind the group would take the first Escape. A new selection object from the page, a drag that selects the same words again (the press
 // changed the selection and one stands when it ends) and a double click end the wait; a press that changes no selection — a button, a tab — does not. In a window with
-// no margin (under 1024 px) nothing changes: the pill stands, and the selection with it.
+// no margin (under 1024 px) nothing changed then: the pill stood, and the selection with it.
 //
-// P11-38 rule 2 (same ruling): the group still stands in the margin level with the first line, over a card's body where it must, but never over a card's header — its
-// X, its title, its controls (Open as page, Export, zoom). The headers are read from the page, with the card rects (`openCards`: a card's first element is its header, the figure
-// card's zoom row a second one; what a header holds is its text and its controls). Where the level place would cover one the group stands on the header's free part, level
-// with the line, if it fits whole there (`clearOfHeaders`); else in the nearest clear place — just above the header or just below it (below the last of a stack of them), whichever
-// moves it less from the line. The explain card's header is its top row (the X and the title), not the quote under it. `data-header-clear` says which. It never leaves the
-// margin sideways, so the centre column's words stay uncovered (X-1 stays gone).
-//
-// P11-49 rule 1 (round 3, Theme B readers r1 and r2; ruling §1h.149): over a card the group covers no control, wherever the control stands: the header row, the notes window's
-// formatting row, a sticky's buttons, the figure card's zoom row, the explain card's link, input and Send. A card's controls are read from the page by what an element IS —
-// `CONTROL_SELECTOR`: buttons, links, form fields, the roles that stand for them, a toolbar as a row — never from a list of the app's own attributes, which goes stale the day a
-// card gains a button; one drawn (a label, an icon or a painted surface of its own), seen through the card and the scrolling bodies it stands in, not a hit area nor the picture's
-// button (the picture is the card's content). A writing surface is not one: its words are the card's words. The card's words are read too, as the line boxes they stand in
-// (`wordsOf`).
-//
-// P11-49 rule 2 (same ruling): a header's free part is a place only if the whole group fits inside the header row — an 88-px group does not fit a 40-px row, the 34-px strip does.
-// Otherwise the candidates are just above the header, just below it (below the last of a stack) and level over the card's body where that covers no control: the smallest move from
-// the line wins; over the body the place that covers the fewest of the card's words (slid along the margin, keeping the margin's left edge unless that saves about half a word).
-//
-// P11-49 rule 3 (same ruling): the move is the nearest clear place the band allows: every top a place can begin at (the line's, the edges of the headers and the controls, the nearest
-// inside a row that holds it), at every left the margin allows — a few pixels clear of a control, or touching it where the gap is no wider — so no clear place is nearer.
+// The owner, 2026-12-29 ("the little window containing 'explain this' should go away right after certain function in the window is clicked", "I want the highlight to
+// remain during operation"): a press of ANY of the buttons puts the group away, whatever the window's width — under 1024 px the pill used to stand until the reader
+// clicked elsewhere to drop the selection. The words stay lit while the card the press opened stands: not by the browser's selection, which the card's own field takes,
+// but by the page (`lib/reader/held-passage.ts`).
 //
 // P11-47 (round 3's Theme B walk, weighed (f); ruling §1h.148 rules 1 and 2): what the group offers does not depend on how long the selection is. A selection over 1,200 characters
 // in one block — a triple click on a long paragraph — gets the same three: Take notes and Highlight whatever its length, and Explain this under the rule every selection has
@@ -78,7 +55,8 @@ import { IconBook } from "@/components/icons";
 import "./selection-toolbar.css";
 import type { PaperTerm } from "@/lib/papers/report";
 import { setHighlightOffer, setNoteOffer } from "@/lib/reader/explain-offer";
-import { MARGIN_CARD_SELECTOR, placeInMargin, useMarginRect, type MarginRect } from "@/lib/reader/margin";
+import { MARGIN_CARD_SELECTOR, useMarginRect, type MarginRect } from "@/lib/reader/margin";
+import { endSelection } from "@/lib/reader/reading-position";
 import { useWindows } from "@/lib/reader/windows";
 import type { ExplainSelection, ViewRect } from "./paper-body";
 import { definingTerm, previewOf } from "./explain-box";
@@ -116,47 +94,53 @@ const EDGE_PX = 8;
 export interface ToolbarPlace {
   left: number;
   top: number;
-  /** The pill stands under the selection, because there is no room above it. */
+  /** The group stands under the selection, because there is no room above it. */
   below: boolean;
 }
 
 /**
- * Where the pill stands: just above the selection's first line (`bounds.top - height - 6`), left-aligned with the
- * selection and kept inside the window; under the selection's last line instead when the masthead leaves no room
- * above. Null where it is not drawn — a window under 768 px, or a selection scrolled out of view. Pure.
+ * Where the group stands: just above the selection's first line (6 px over it), beginning where its words begin; under the last line instead where the masthead leaves no
+ * room above. Kept inside the window, and to the left of any card that stands at the right of the words. Null where it is not drawn — a window under 768 px, or a
+ * selection scrolled out of view. Pure.
  */
 export function toolbarPlace(input: {
   bounds: ViewRect;
+  /** The selection's first line and its last, where it has more than one. */
+  first?: ViewRect;
+  last?: ViewRect;
   viewport: { width: number; height: number };
   size: { width: number; height: number };
+  /** The rects of the open cards. */
+  cards?: readonly ViewRect[];
+  /** The spread on show, in Book view: a line beside it is on another page. */
+  spread?: ViewRect | null;
 }): ToolbarPlace | null {
-  const { bounds, viewport, size } = input;
+  const { bounds, viewport, size, cards = [], spread } = input;
+  const lines = [input.first ?? bounds, input.last ?? bounds].filter((line) => !spread || (line.right > spread.left && line.left < spread.right));
+  if (lines.length === 0) return null;
+  const [first, last = first] = lines;
+  // Words that began on the page before: their first line here is not known, so the group goes under the last.
+  const begins = !spread || lines.length === 2 || input.first === undefined || first === input.first;
   if (viewport.width < MASTHEAD_MIN_VIEWPORT_PX) return null;
   if (bounds.bottom <= DOCK_TOP_PX || bounds.top >= viewport.height) return null;
-  const left = Math.max(EDGE_PX, Math.min(bounds.left, viewport.width - size.width - EDGE_PX));
-  const above = bounds.top - size.height - TOOLBAR_GAP_PX;
-  if (above >= DOCK_TOP_PX + 4) return { left, top: above, below: false };
-  const under = Math.min(bounds.bottom + TOOLBAR_GAP_PX, viewport.height - size.height - EDGE_PX);
-  return { left, top: under, below: true };
+  const beside = (line: ViewRect) => {
+    const edge = Math.min(viewport.width, ...cards.filter((card) => card.left > line.left).map((card) => card.left));
+    return Math.max(EDGE_PX, Math.min(line.left, edge - size.width - EDGE_PX));
+  };
+  const above = first.top - size.height - TOOLBAR_GAP_PX;
+  if (begins && above >= DOCK_TOP_PX + 4 && above + size.height <= viewport.height) return { left: beside(first), top: above, below: false };
+  const under = Math.min(last.bottom + TOOLBAR_GAP_PX, viewport.height - size.height - EDGE_PX);
+  return { left: beside(last), top: Math.max(under, DOCK_TOP_PX + 4), below: true };
 }
 
-/** Where the group stands: in the margin, level with the first line, or above the selection as the pill. */
-export type ActionsMode = "margin" | "above";
-
-export interface ActionsPlace extends ToolbarPlace {
-  mode: ActionsMode;
-  /** P11-38, P11-49: set when the group was moved off a card's header or control (`clearOfHeaders`): slid aside along the margin, on a header's free part, just below or just above, or held where it was with nowhere clear. Absent when it stands level. */
-  clear?: Exclude<Clearance, "level">;
-}
-
-/** The group's left edge sits this far in from the margin's. */
+/** What stands in the margin sits this far in from its left edge (the highlight strip). */
 export const MARGIN_INSET_PX = 8;
 
 /**
  * The open cards: those the margin carries, by their one marker, `data-margin-card`. P11-17c rule 4: every card of the margin carries it —
  * the explain card in front and behind, a sticky, the notes window and the figure (`margin-card.markers.test.tsx` pins each, in the markup) —
  * so the legacy list (`[data-explain-dock]`, `[data-sticky]`, `[data-notes-window]`) that stood beside it is retired. A new kind of card
- * carries the marker, or the selection's actions are drawn over it.
+ * carries the marker, or the selection's actions and the highlight strip are drawn over it.
  */
 export const OPEN_CARD_SELECTOR = MARGIN_CARD_SELECTOR;
 
@@ -168,7 +152,7 @@ export interface HeaderZone {
   parts: readonly ViewRect[];
 }
 
-/** The figure card's second row of controls, under its 40-px header: a header too (zoom is one of the controls the group must not cover). */
+/** The figure card's second row of controls, under its 40-px header: a header too (zoom is one of the controls the strip must not cover). */
 const ZOOM_ROW_SELECTOR = "[data-figure-zoom-row]";
 /** The explain card's X: its parent is the card's top row. */
 const EXPLAIN_CLOSE_SELECTOR = "[data-explain-close]";
@@ -285,7 +269,8 @@ function zoneOf(row: ElementLike, card: ViewRect, fromTop = false): HeaderZone |
 
 // ── What else a card holds: its controls, and its words ──────────────────
 //
-// P11-49 (ruling §1h.149): the group and the strip cover no control of a card, wherever it stands, and as few of the card's words as they can. A card's controls are
+// P11-49 (ruling §1h.149): what stands in the margin over a card — the highlight strip; the group too, until it left the margin — covers no control of the card, wherever that
+// stands, and as few of the card's words as it can. A card's controls are
 // read from the page by what an element IS, never by where the app put it (a list of data attributes goes stale the day a card gains a button): every element of the card
 // that a person presses, types in or reads a toolbar from. The rest of a card is its words (and its picture).
 
@@ -320,7 +305,7 @@ const hiddenFromSight = (style: StyleLike | null) => style !== null && style.vis
 /**
  * Whether a control is drawn: a form field, or something with a label (text), an icon (an `svg`) or a surface of its own (a painted background, a border). A button that is
  * only a hit area — the click that writes at the end of a note, the veil behind a menu, the button that holds the figure's picture and paints nothing of its own, the
- * picture being the card's content — shows nothing a person could press, so the group may stand over it. With no computed style to ask, it is counted.
+ * picture being the card's content — shows nothing a person could press, so the strip may stand over it. With no computed style to ask, it is counted.
  */
 function drawn(element: ElementLike): boolean {
   if (hiddenFromSight(styleOf(element))) return false;
@@ -344,7 +329,7 @@ function seenThrough(element: ElementLike, card: ElementLike, cardBox: ViewRect)
 
 /**
  * A card's controls, as rects in the window's pixels: `CONTROL_SELECTOR` asked of the card, each drawn one at the line boxes it has (a link that wraps is two), seen through
- * the card and the scrolling bodies it stands in (a control scrolled out of sight is not under the group). A control inside one of the card's header rows is left to the
+ * the card and the scrolling bodies it stands in (a control scrolled out of sight is not under the strip). A control inside one of the card's header rows is left to the
  * row (`zones`): the row's `parts` are what it holds, and its free part is the row's. Pure of the page but for the card it is given.
  */
 function controlsOf(card: CardLike, cardBox: ViewRect, zones: readonly HeaderZone[]): ViewRect[] {
@@ -408,7 +393,7 @@ export interface OpenCards {
 
 /**
  * The cards of the margin that stand open — through their one marker, in one query — with their rects and their headers; and, unless `shallow`, the controls and the words
- * they hold (P11-49), which the group's and the strip's place is made from. A caller that wants the rects or the headers alone asks `shallow`.
+ * they hold (P11-49), which the strip's place is made from (the group needs the rects alone: it stands beside the cards, not over them). A caller that wants the rects or the headers alone asks `shallow`.
  */
 export function openCards(root: Pick<ParentNode, "querySelectorAll">, shallow = false): OpenCards {
   const open: OpenCards = { rects: [], headers: [], explainHeads: [], controls: [], words: [] };
@@ -443,12 +428,12 @@ export function openCardRects(root: Pick<ParentNode, "querySelectorAll">): ViewR
   return openCards(root, true).rects;
 }
 
-/** The headers of the cards that stand open: where the group must not stand. */
+/** The headers of the cards that stand open: where the strip must not stand. */
 export function readHeaders(root: Pick<ParentNode, "querySelectorAll">): HeaderZone[] {
   return openCards(root, true).headers;
 }
 
-/** What the open cards hold that the group and the strip must not cover (their headers' rows and what they hold, their controls) and should cover as little of as they can (their words). */
+/** What the open cards hold that the strip must not cover (their headers' rows and what they hold, their controls) and should cover as little of as it can (their words). */
 export interface CardObstacles {
   headers: HeaderZone[];
   controls: ViewRect[];
@@ -459,11 +444,6 @@ export interface CardObstacles {
 export function readCardObstacles(root: Pick<ParentNode, "querySelectorAll">): CardObstacles {
   const { headers, controls, words } = openCards(root);
   return { headers, controls, words };
-}
-
-/** Ends the selection the way Take notes and Highlight do: the browser's ranges go, and the page's hold on the selection goes after them. */
-function dropSelection(): void {
-  if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges();
 }
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -483,7 +463,7 @@ export function clearanceFrom(group: ViewRect, cards: readonly ViewRect[]): numb
   return nearest;
 }
 
-/** The room kept between the group and a part of a header or a control when it is slid along the margin to clear it. */
+/** The room kept between the strip and a part of a header or a control when it is slid along the margin to clear it. */
 export const HEADER_GAP_PX = 4;
 
 /**
@@ -595,37 +575,6 @@ export function clearOfHeaders(input: {
   return { left, top, how: "held" };
 }
 
-/**
- * Where the group stands, and in which mode. With a margin registered — always in the margin, whatever stands there: the left edge 8 px in from the margin's,
- * the top `placeInMargin` of the selection's first line, the three buttons one under the other. An open card at that height does not move it (P11-27 rule 1;
- * ruling §1h.122): the group stands over the card. With no margin (a window under 1024 px, a page without the shell) it is today's pill above the selection
- * (`toolbarPlace`), in a row. Null where nothing is drawn — a window under 768 px, or a selection wholly out of view. Pure.
- *
- * P11-38 rule 2: with the open cards' `headers` the level place is made clear of them (`clearOfHeaders`): the group never stands over a card's X, title or controls.
- */
-export function actionsPlace(input: {
-  bounds: ViewRect;
-  viewport: { width: number; height: number };
-  /** The margin `useMarginRect()` gives; null where there is none. */
-  margin: MarginRect | null;
-  /** The group's own size in each mode (it is a column in the margin and a row above). */
-  sizes: { margin: { width: number; height: number }; above: { width: number; height: number } };
-  /** P11-38: the open cards' headers, where the group must not stand (the margin's mode only: the pill above the selection is as it was). */
-  headers?: readonly HeaderZone[];
-  /** P11-49: the open cards' controls the headers do not hold, which the group never covers, and their words, which it covers as few of as it can. */
-  controls?: readonly ViewRect[];
-  words?: readonly ViewRect[];
-}): ActionsPlace | null {
-  const { bounds, viewport, margin, sizes } = input;
-  const pill = toolbarPlace({ bounds, viewport, size: sizes.above });
-  if (pill === null) return null;
-  if (margin === null || (margin as MarginRect & { presentation?: string }).presentation === "bottom") return { mode: "above", ...pill };
-  const level = { left: margin.left + MARGIN_INSET_PX, top: placeInMargin(margin, bounds.top, sizes.margin.height) };
-  const spot = clearOfHeaders({ margin, size: sizes.margin, ...level, headers: input.headers ?? [], controls: input.controls ?? [], words: input.words ?? [] });
-  return { mode: "margin", left: spot.left, top: spot.top, below: false, ...(spot.how === "level" ? {} : { clear: spot.how }) };
-}
-
-
 export function SelectionToolbarView({
   place,
   canExplain,
@@ -634,11 +583,9 @@ export function SelectionToolbarView({
   onHighlight,
   onBold,
   onCircle,
-  overCard = false,
   innerRef,
 }: {
-  /** Where it stands; a `mode` of "margin" draws a column, anything else (a place without one is the old pill) a row. `clear` says it was moved off a card's header or control (P11-38, P11-49). */
-  place: ToolbarPlace & { mode?: ActionsMode; clear?: ActionsPlace["clear"] };
+  place: ToolbarPlace;
   /** The page can explain this selection (`selectionCanExplain`); when it cannot, "Explain this" is not drawn. */
   canExplain: boolean;
   onExplain: () => void;
@@ -647,25 +594,18 @@ export function SelectionToolbarView({
   onHighlight?: () => void;
   onBold?: () => void;
   onCircle?: () => void;
-  /** P11-27: the group stands over an open card of the margin (it is above it in z-order, on its own surface). */
-  overCard?: boolean;
   innerRef?: (el: HTMLDivElement | null) => void;
 }) {
   // A press must not move the selection: the words stay highlighted while the pill is used.
   const keep = (event: { preventDefault: () => void }) => event.preventDefault();
-  const column = place.mode === "margin";
   return (
     <div
       ref={innerRef}
       role="toolbar"
       aria-label="Selection actions"
-      {...(column ? { "aria-orientation": "vertical" as const } : {})}
       data-selection-toolbar=""
-      data-mode={column ? "margin" : "above"}
-      {...(overCard ? { "data-over-card": "" } : {})}
-      {...(place.clear ? { "data-header-clear": place.clear } : {})}
       style={{ left: place.left, top: place.top }}
-      className={`reader-selection-toolbar fixed z-[70] bg-surface border border-border-strong shadow-card-hover ${column ? "flex-col" : ""}`}
+      className="reader-selection-toolbar fixed z-[70] bg-surface border border-border-strong shadow-card-hover"
     >
       {canExplain && (
         <button type="button" data-selection-explain="" onMouseDown={keep} onClick={onExplain} className="reader-selection-action">
@@ -689,24 +629,29 @@ export function SelectionToolbarView({
   );
 }
 
+/** The box of the spread on show, or null where the paper is read in one column. */
+function spreadOnShow(doc: Document): ViewRect | null {
+  const box = doc.querySelector?.('.reader-book[data-active="true"] .reader-book-pages')?.getBoundingClientRect();
+  return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
+}
+
 interface Frame {
   /** The selection this was measured for: a frame for another selection is not used. */
   of: ExplainSelection;
   bounds: ViewRect;
+  /** Its first line and its last. */
+  first: ViewRect;
+  last: ViewRect;
   viewport: { width: number; height: number };
   /** The open cards' rects at the same moment. */
   cards: ViewRect[];
-  /** P11-38: their headers, and whether the Explain card that stands holds the selection's passage. */
-  headers: HeaderZone[];
-  /** P11-49: their controls (outside the headers) and their words, which the place is made from. */
-  controls: ViewRect[];
-  words: ViewRect[];
+  /** The spread on show, in Book view. */
+  spread: ViewRect | null;
+  /** P11-38: whether the Explain card that stands holds the selection's passage. */
   explained: boolean;
 }
 
 const sameRect = (a: ViewRect, b: ViewRect) => a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
-
-const sameHeader = (a: HeaderZone, b: HeaderZone) => sameRect(a.box, b.box) && a.parts.length === b.parts.length && a.parts.every((part, index) => sameRect(part, b.parts[index]));
 
 const sameRects = (a: readonly ViewRect[], b: readonly ViewRect[]) => a.length === b.length && a.every((rect, index) => sameRect(rect, b[index]));
 
@@ -717,19 +662,15 @@ const sameFrame = (a: Frame | null, b: Frame | null) =>
     a.of === b.of &&
     a.viewport.width === b.viewport.width &&
     a.viewport.height === b.viewport.height &&
-    sameRect(a.bounds, b.bounds) &&
-    a.cards.length === b.cards.length &&
-    a.cards.every((card, index) => sameRect(card, b.cards[index])) &&
-    a.explained === b.explained &&
-    a.headers.length === b.headers.length &&
-    a.headers.every((header, index) => sameHeader(header, b.headers[index])) &&
-    sameRects(a.controls, b.controls) &&
-    sameRects(a.words, b.words));
+    sameRects([a.bounds, a.first, a.last], [b.bounds, b.first, b.last]) &&
+    sameRects(a.cards, b.cards) &&
+    sameRects(a.spread ? [a.spread] : [], b.spread ? [b.spread] : []) &&
+    a.explained === b.explained);
 
 type Size = { width: number; height: number };
 
-/** What the group measures before it has been drawn in a mode with this many buttons (a button is about 28 px tall and 100 wide). */
-const estimate = (mode: ActionsMode, buttons: number): Size => (mode === "margin" ? { width: 112, height: 40 * buttons + 1 } : { width: 100 * buttons, height: 40 });
+/** What the group measures before it has been drawn with this many buttons (a button is about 100 wide). */
+const estimate = (buttons: number): Size => ({ width: 100 * buttons, height: 46 });
 
 export function SelectionToolbar({
   target,
@@ -754,13 +695,14 @@ export function SelectionToolbar({
   canHighlight?: boolean;
 }) {
   const [frame, setFrame] = useState<Frame | null>(null);
-  // The group's measured size, by mode and number of buttons; until it has been drawn once the estimate stands.
-  const [sizes, setSizes] = useState<Record<string, Size>>({});
-  // P11-38 rule 1: the selection Explain this was pressed for. While it is the selection that stands the group is put away; any other selection is a new one.
+  // The group's measured size, by the number of its buttons; until it has been drawn once the estimate stands.
+  const [sizes, setSizes] = useState<Record<number, Size>>({});
+  // P11-38 rule 1: the selection a button was pressed for. While it is the selection that stands the group is put away; any other selection is a new one.
   const [pressed, setPressed] = useState<ExplainSelection | null>(null);
   // …and, for a press the button did not see (`e`), whether the Explain card held the selection's passage the last time the page was read.
   const explainedWas = useRef<{ of: ExplainSelection; explained: boolean } | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
+  // Only to measure again when it moves: a divider drag moves the text, and so the words.
   const margin = useMarginRect();
   // P11-42 (rule 2; ruling §1h.139 (b)): Explain this is offered for a selection in a heading or a caption as for a paragraph's — the page's word stands. The route finds
   // such a passage now (`lib/papers/explain.ts`, `locatePassage` with `blocks`); the header's note on P11-27 rule 2 (not offered for it) is retired by this.
@@ -778,17 +720,17 @@ export function SelectionToolbar({
     if (!target) return;
     const measure = () => {
       const where = target.measure ? target.measure() : target;
-      const open = where ? openCards(document) : null;
+      const open = where ? openCards(document, true) : null;
       const next: Frame | null =
         where && open
           ? {
               of: target,
               bounds: where.bounds,
+              first: where.first ?? where.rect,
+              last: where.last ?? where.rect,
               viewport: { width: window.innerWidth, height: window.innerHeight },
               cards: open.rects,
-              headers: open.headers,
-              controls: open.controls,
-              words: open.words,
+              spread: spreadOnShow(document),
               explained: explainHeadHolds(open.explainHeads, target.passage),
             }
           : null;
@@ -800,7 +742,7 @@ export function SelectionToolbar({
         explainedWas.current = { of: target, explained: next.explained };
         if (was !== null && was.of === target && next.explained && !was.explained) {
           setPressed(target);
-          if (margin !== null) dropSelection();
+          endSelection();
         }
       }
       setFrame((current) => (sameFrame(current, next) ? current : next));
@@ -827,40 +769,21 @@ export function SelectionToolbar({
     };
   }, [target, margin]);
 
-  const sizeOf = (which: ActionsMode): Size => sizes[`${which}:${buttons}`] ?? estimate(which, buttons);
-  const placed =
-    target && frame && frame.of === target
-      ? actionsPlace({ bounds: frame.bounds, viewport: frame.viewport, margin, sizes: { margin: sizeOf("margin"), above: sizeOf("above") }, headers: frame.headers, controls: frame.controls, words: frame.words })
-      : null;
-  // P11-38 rule 1: in the margin the group is gone once Explain this has been pressed for the selection that stands; the pill above the selection (a window with no margin) is as it was.
-  const place = placed !== null && placed.mode === "margin" && target !== null && pressed === target ? null : placed;
-  const drawnMode = place?.mode ?? null;
+  const size = sizes[buttons] ?? estimate(buttons);
+  // P11-38 rule 1: the group is gone once one of its buttons has been pressed for the selection that stands.
+  const place = target && target !== pressed && frame && frame.of === target ? toolbarPlace({ ...frame, size }) : null;
+  const drawn = place !== null;
 
-  // P11-27 rule 1: whether the group stands over an open card of the margin — it does not stand clear of one, it stands over it.
-  const group = place?.mode === "margin" ? sizeOf("margin") : null;
-  const overCard =
-    place !== null && group !== null && frame !== null
-      ? clearanceFrom({ left: place.left, top: place.top, right: place.left + group.width, bottom: place.top + group.height }, frame.cards) < 0
-      : false;
-
-  // Its own size, once it is drawn, so the clamp at the right edge and the cards' test are exact.
+  // Its own size, once it is drawn, so it stands clear of the words and inside the window whatever the font or the zoom.
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el || drawnMode === null || !frame || !place) return;
-    const rect = el.getBoundingClientRect();
-    const next = { width: rect.width, height: rect.height };
-    if (next.width <= 0 || next.height <= 0) return;
-    // Use the rendered height, not the initial estimate, to keep the toolbar
-    // clear of the selected lines even after a font or zoom change.
-    if (drawnMode === "above") {
-      const actual = toolbarPlace({ bounds: frame.bounds, viewport: frame.viewport, size: next });
-      if (actual) el.style.top = `${place.top + actual.top - rect.top}px`;
-    }
-    const key = `${drawnMode}:${buttons}`;
-    setSizes((current) => (current[key]?.width === next.width && current[key]?.height === next.height ? current : { ...current, [key]: next }));
-  }, [drawnMode, buttons, target, frame, place]);
+    if (!el || !drawn) return;
+    const { width, height } = el.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
+    setSizes((current) => (current[buttons]?.width === width && current[buttons]?.height === height ? current : { ...current, [buttons]: { width, height } }));
+  }, [drawn, buttons, frame]);
 
-  // P11-38 rule 1, a new drag: the page keeps the same selection object when the words selected are the same, so a drag over the words Explain this was pressed for would
+  // P11-38 rule 1, a new drag: the page keeps the same selection object when the words selected are the same, so a drag over the words a button was pressed for would
   // never be news. A press that changed the selection (a `selectionchange` between the press and its release) and left one standing is a new selection: the wait ends — in a
   // timer, queued after the page's own read of the release, so a different selection arrives first. A click that collapses it, a press inside a card and one that
   // changes nothing (a button, a tab) do not end it. Listening only while the group is put away.
@@ -913,16 +836,20 @@ export function SelectionToolbar({
 
   if (target?.unavailableReason) return <div role="status" className="pointer-events-none fixed inset-x-4 bottom-20 z-[69] mx-auto w-fit max-w-[calc(100%-2rem)] rounded bg-heading px-3 py-2 text-body-sm text-bg">{target.unavailableReason}</div>;
   if (!target || !place) return null;
-  const highlight = actions.includes("highlight") ? () => onHighlight?.(target) : undefined;
-  const bold = actions.includes("bold") ? () => onBold?.(target) : undefined;
-  const circle = actions.includes("circle") ? () => onCircle?.(target) : undefined;
-  // P11-38 rule 1: the press explains, and ends the group's job and the selection (in the margin; the pill above the selection is as it was).
-  const explain = () => {
-    onExplain();
+  // The press does what the button says and ends the group's job. What it opens keeps the words lit; Highlight, Bold and Circle leave their own mark.
+  const press = (act: () => void) => () => {
+    act();
     setPressed(target);
-    if (place.mode === "margin") dropSelection();
   };
+  const highlight = actions.includes("highlight") ? press(() => onHighlight?.(target)) : undefined;
+  const bold = actions.includes("bold") ? press(() => onBold?.(target)) : undefined;
+  const circle = actions.includes("circle") ? press(() => onCircle?.(target)) : undefined;
+  // P11-38 rule 1: Explain this ends the selection as well (the page's Take notes and Highlight end it themselves), so Escape's first press is the card's.
+  const explain = press(() => {
+    onExplain();
+    endSelection();
+  });
   return (
-    <SelectionToolbarView place={place} canExplain={explainable} onExplain={explain} onTakeNote={() => onTakeNote(target)} onHighlight={highlight} onBold={bold} onCircle={circle} overCard={overCard} innerRef={(el) => (box.current = el)} />
+    <SelectionToolbarView place={place} canExplain={explainable} onExplain={explain} onTakeNote={press(() => onTakeNote(target))} onHighlight={highlight} onBold={bold} onCircle={circle} innerRef={(el) => (box.current = el)} />
   );
 }

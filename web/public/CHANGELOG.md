@@ -4,6 +4,30 @@ All notable user-facing or infrastructure changes to Peer. Newest at the top.
 
 ## Unreleased
 
+Bookmarks, a list of your highlights, and pages that stay where you are reading.
+
+- **Bookmarks.** In Book view, press the bookmark button left of the ← arrow to
+  save the page you are on. The contents pane has a new tab, "bookmark": press a
+  bookmark there to go back to its place. A bookmark holds on to the words, not
+  the page number, so it is still right after you change the text size. It is
+  kept in this browser only.
+- **Your highlights in one list.** Under the bookmarks, the same tab lists every
+  sentence you highlighted in the paper, in reading order. Press one to go to it.
+- **An enlarged figure leaves the text.** While a figure is open beside the
+  paper, its small copy gives its room to the words. It comes back when you
+  close the figure.
+- **The page does not jump.** Opening or closing a figure, Explain this or a note
+  keeps the passage you are reading on the page.
+- **The buttons for selected words stand right next to them**, and go away as
+  soon as you press one. The words stay lit while you write a note or read an
+  explanation.
+- **Follow-up questions send again.** A follow-up in Explain this failed after
+  you highlighted or noted words in the same paragraph, or went to the Summary
+  and back. A message with two questions now gets both answered.
+- **Paper text is justified**, with words broken at the line's end.
+- **Better figures from PDFs.** A figure's picture is cut to its real edges, and
+  a line of the text is no longer taken for its caption.
+
 Notes stay beside the paper, and the upload buttons are easy to read.
 
 - **Take notes opens beside the text again.** Select words in a paper and choose

@@ -24,6 +24,7 @@ import { citableFromPaper } from "@/lib/notes/cite";
 import { DEFAULT_HIGHLIGHT_COLOUR } from "@/lib/notes/highlight-colours";
 import { paragraphAnchor, type ExplainSelection, type ExplainSource } from "@/components/reader/paper-body";
 import { isPageBlockId, readBlockText, selectionStartIn, type BlockText } from "@/lib/notes/anchor-blocks";
+import { endSelection } from "@/lib/reader/reading-position";
 import { readingNoteFor, stripTagText, useNotesStore } from "@/store/notes";
 import { domTextEnv } from "./block-marks";
 import { useHighlightStrip } from "./highlight-strip";
@@ -106,7 +107,7 @@ export function highlightSelection(
     if (!made) { if (!had) useNotesStore.getState().remove(noteId); return null; }
     if (!made.created && input.style) useNotesStore.getState().setHighlightStyle(noteId, made.id, input.style);
     const top = target.measure?.()?.bounds.top ?? target.bounds.top;
-    if (typeof window !== "undefined") window.getSelection()?.removeAllRanges();
+    endSelection();
     if (!input.style || input.style === "highlight") useHighlightStrip.getState().show(made.id, top);
     else useHighlightStrip.getState().hide();
     return made;
@@ -139,7 +140,7 @@ export function highlightSelection(
   if (!made.created && input.style) useNotesStore.getState().setHighlightStyle(noteId, made.id, input.style);
   // The selection's own line is measured before the selection is cleared: `measure` reads the live range.
   const top = target.measure?.()?.bounds.top ?? target.bounds.top;
-  if (typeof window !== "undefined") window.getSelection()?.removeAllRanges();
+  endSelection();
   if (!input.style || input.style === "highlight") useHighlightStrip.getState().show(made.id, top);
   else useHighlightStrip.getState().hide();
   return made;

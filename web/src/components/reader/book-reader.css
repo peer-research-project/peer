@@ -9,6 +9,7 @@
   font: 500 14px/1.25 var(--font-sans); cursor: pointer;
 }
 .reader-book-mode:hover, .reader-book-navigation button:hover:not(:disabled) { color: var(--color-heading); background: var(--color-surface-hover); }
+.reader-book-navigation .reader-book-bookmark[aria-pressed="true"] { color: var(--color-accent); }
 .reader-book-mode[aria-pressed="true"] { color: var(--color-heading); background: color-mix(in srgb, #a78bc8 16%, var(--color-surface)); }
 .reader-book-navigation { display: flex; align-items: center; gap: 8px; color: var(--color-text-muted); font: 500 13px/1.25 var(--font-sans); font-variant-numeric: tabular-nums; }
 .reader-book-navigation button { min-width: 38px; padding: 0; }
@@ -45,6 +46,9 @@ html:has(.reader-book[data-active="true"])::-webkit-scrollbar { display: none; }
   column-gap: clamp(16px, 4vw, 64px);
   column-fill: auto;
 }
+/* A blank first page (`lib/reader/book-place.ts`): every column stands one further on, so the book
+   can open at an odd one. The page-turn's copies are laid out the same. */
+.reader-book[data-shifted="true"] :is(#paper-body, [data-book-snapshot-body]) > section::before { content: ""; display: block; height: 1px; break-after: column; }
 .reader-book[data-active="true"] #paper-body h3 { break-after: avoid; }
 .reader-book[data-active="true"] #paper-body :is(figure, .reader-equation) { break-inside: avoid; }
 .reader-book[data-active="true"] #paper-body figure img { max-height: clamp(220px, calc(100vh - 380px), 540px); }
@@ -155,8 +159,8 @@ html:has(.reader-book[data-immersive="true"]) { overflow: hidden; }
   line-height: 1.72;
   max-width: 34em;
   color: color-mix(in srgb, var(--color-text) 72%, var(--color-text-muted));
-  text-align: left;
-  hyphens: manual;
+  text-align: justify;
+  hyphens: auto;
 }
 .reader-book-snapshot section[data-book-snapshot-section] > div > div + div { margin-top: 1.4em; }
 .reading-scaled .reader-book-snapshot section[data-book-snapshot-section] > h3 { max-width: 34em; font-size: calc(24px * var(--reading-scale, 1)); line-height: 1.3; letter-spacing: -.01em; text-wrap: balance; }

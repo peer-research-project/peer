@@ -29,6 +29,7 @@ import type { QuestionAnswers } from "@/lib/papers/report";
 import { Equation, MathText } from "./math";
 import { paperKeywords } from "./keyword-emphasis";
 import { Band } from "@/components/ui/band";
+import { useFigureInMargin } from "@/lib/reader/figure-in-margin";
 import { openFigure, useFigureOpen } from "@/lib/reader/figure-viewer";
 import { normalizeForMatch } from "@/lib/papers/evidence";
 import { paragraphKey } from "@/store/plain-rewrites";
@@ -446,6 +447,10 @@ export interface ViewRect {
 export interface ViewRects {
   rect: ViewRect;
   bounds: ViewRect;
+  /** The selection's first line and its last, whole, where its actions stand (`selection-toolbar.tsx`): `bounds` begins at the text's left edge, not where the words do, and
+   *  in Book view it spans two pages; `rect` is the last piece of its line only (a link or a raised character is a piece of its own). Absent for a selection of one piece, `rect`. */
+  first?: ViewRect;
+  last?: ViewRect;
   paragraph?: ViewRect;
 }
 
@@ -631,6 +636,14 @@ const samePlace = (a: Place | null, b: Place | null): a is Place => a !== null &
 const hasSize = (rect: ViewRect) => rect.right - rect.left > 0 || rect.bottom - rect.top > 0;
 const plain = (rect: ViewRect): ViewRect => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
+/** The line that `pieces` begin with: the first piece and those after it that stand level with it. A line is drawn in several pieces where a link or a raised character is in
+ *  it; the next line, and in Book view the top of the next page, stands clear of it. */
+function lineOf(pieces: readonly ViewRect[]): ViewRect {
+  const next = pieces.findIndex((piece) => piece.top >= pieces[0].bottom || piece.bottom <= pieces[0].top);
+  const line = next === -1 ? pieces : pieces.slice(0, next);
+  return { left: Math.min(...line.map((rect) => rect.left)), top: Math.min(...line.map((rect) => rect.top)), right: Math.max(...line.map((rect) => rect.right)), bottom: Math.max(...line.map((rect) => rect.bottom)) };
+}
+
 /** Where a range is on screen: its last line with a width — a range that ends
  *  at the start of the next block ends with one that has none — and the box of
  *  all its lines. Null when it has no size at all (off screen). With the paragraph's `<p>`
@@ -648,7 +661,7 @@ function measureRange(range: RangeLike, paragraph?: ElementLike): ViewRects | nu
     bottom: Math.max(...lines.map((rect) => rect.bottom)),
   };
   const box = paragraph?.getBoundingClientRect?.();
-  return { rect: plain(last), bounds, ...(box && hasSize(box) ? { paragraph: plain(box) } : {}) };
+  return { rect: plain(last), bounds, ...(lines.length > 1 ? { first: lineOf(lines), last: lineOf([...lines].reverse()) } : {}), ...(box && hasSize(box) ? { paragraph: plain(box) } : {}) };
 }
 
 /**
@@ -997,6 +1010,9 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
   // wears a quiet accent ring (D10), a shadow, so the keyboard's focus outline (`globals.css`) is not overridden.
   const key = `${figure.label}:${figure.ordinal}`;
   const open = useFigureOpen(key);
+  // The owner, 2026-12-29: while the card beside the text shows it, the figure is not in the paper as well, and the text takes its room. It is hidden and not taken out:
+  // its picture is not fetched again, and the focus goes back to its button when the card closes. The reader's place is kept through both (`book-place.ts`, `keep-place.ts`).
+  const away = useFigureInMargin(key);
   const opener = (boxClass: string) => (
     <button
       type="button"
@@ -1028,7 +1044,7 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
     </button>
   );
   return (
-    <figure id={anchor} {...{ [ANCHOR_BLOCK_ATTRIBUTE]: "caption" }} data-visual-type={figure.table ? "table" : "figure"} className="reader-visual my-6 scroll-mt-20">
+    <figure id={anchor} {...{ [ANCHOR_BLOCK_ATTRIBUTE]: "caption" }} data-visual-type={figure.table ? "table" : "figure"} hidden={away} className="reader-visual my-6 scroll-mt-20">
       <div className="reader-visual-heading" aria-hidden="true">
         <span className="reader-visual-icon">{figure.table ? "▦" : "◈"}</span>
         <span>{figure.table ? "Table" : "Figure"}</span>

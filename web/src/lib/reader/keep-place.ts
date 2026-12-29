@@ -446,7 +446,9 @@ export function domEnv(source: Element | (() => Element | null), scope?: Element
       const current = column();
       if (!current) return "missing";
       const style = window.getComputedStyle(current);
-      return layoutKey(current.getBoundingClientRect().width, style.getPropertyValue("--reading-scale"), String(readPageZoom(current)));
+      // A figure that leaves the text or comes back to it (`useFigureInMargin`) is a re-flow too, where the column keeps its width: another card stands in the margin already.
+      const away = Array.from(document.querySelectorAll("#paper-body figure[hidden]"), (figure) => figure.id).join();
+      return `${layoutKey(current.getBoundingClientRect().width, style.getPropertyValue("--reading-scale"), String(readPageZoom(current)))}|${away}`;
     },
     scrollY: () => window.scrollY,
     now: () => performance.now(),
