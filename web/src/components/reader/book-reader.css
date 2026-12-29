@@ -35,6 +35,9 @@ html:has(.reader-book[data-active="true"]) { scrollbar-width: none; }
 html:has(.reader-book[data-active="true"])::-webkit-scrollbar { display: none; }
 .reader-shell:has(.reader-book[data-active="true"]) .reader-centre-inner { max-width: 90rem; }
 .reader-paper-view:has(.reader-book[data-active="true"]) { max-width: none; }
+/* The lead figure closes the one-column page. A book has a fixed height, so there it would
+   stand under every spread and never turn with the pages: it waits for one column again. */
+.reader-document:has(.reader-book[data-active="true"]) .reader-document-figure { display: none; }
 .reader-book[data-active="true"] #paper-body > section {
   height: clamp(420px, calc(100vh - 220px), 760px);
   margin-top: 24px;
