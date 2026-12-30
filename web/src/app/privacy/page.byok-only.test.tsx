@@ -68,8 +68,8 @@ describe("/privacy after Peer stopped having a model of its own", () => {
   it("carries the date of this change", () => {
     // P4-00c (S2): this branch rewrote "Your questions" and "Explain this" on
     // 2026-10-07. Own-key lane 3 added "Check key" and where the key lives to
-    // "Your own model key" on 2026-10-28, so the page carries that date now.
-    expect(text()).toContain("Last changed 2026-10-28");
+    // "Your own model key" on 2026-10-28, and "Your notes" on 2026-12-30, so the page carries that date now.
+    expect(text()).toContain("Last changed 2026-12-30");
   });
 });
 
@@ -169,7 +169,7 @@ describe("/privacy - your own Jev key", () => {
     const page = text();
     expect(page).toContain("Your own model key");
     expect(page).toContain("Who else sees a request");
-    expect(page).toContain("Last changed 2026-10-28");
+    expect(page).toContain("Last changed 2026-12-30");
   });
 });
 

@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { hostedUploadsEnabled, ownedUpload, PRIVATE_UPLOAD_HEADERS, sameOriginUploadRequest, UPLOAD_RIGHTS_VERSION, uploadOwner } from "@/lib/papers/upload-access";
 import { extractUploadConcepts, matchUploadedPaper, UPLOAD_CONCEPT_EXTRACTION_VERSION, type PaperMatchBand } from "@/lib/preferences/upload-concepts";
 import { extractPdfTextFromBytes } from "@/lib/papers/pdf-text";
+import { sameDocument } from "@/lib/papers/same-document";
 import { keepUploadDocument } from "@/lib/papers/full-text";
 import { abstractLine } from "@/lib/papers/skim";
 import {
@@ -257,6 +258,28 @@ async function handleUpload(req: Request, staged: StagedRef): Promise<Response> 
     return NextResponse.json({ error: "This content is not available for upload." }, { status: 403, headers: PRIVATE_UPLOAD_HEADERS });
   }
   const now = new Date().toISOString();
+  // The same paper in other bytes (a publisher stamps each download): the reader gets the copy they already have, where
+  // their notes are, not a second one. `sameDocument` decides by itself only when the DOI, the title and the page count all
+  // agree; when some of them do, the reader is asked, and "keep" is their answer that this is another document. Only a
+  // copy that can still be read counts. A PDF brought for a paper of the briefing (`target`) belongs to that paper instead.
+  if (!target && !previous && form.get("duplicate") !== "keep") {
+    const facts = { title, doi, pageCount: doc?.pageCount };
+    const twins = (await listUploadMeta(ownerKey))
+      .filter((copy) => (copy.status ?? "ready") === "ready" && copy.textStatus === "ok")
+      .map((copy) => ({ copy, as: sameDocument(copy, facts) }))
+      .sort((a, b) => (b.copy.expiresAt ?? "").localeCompare(a.copy.expiresAt ?? ""));
+    const twin = twins.find((t) => t.as === "same")?.copy;
+    if (twin) {
+      // As when the very same file is sent again: the reader has just confirmed it, and its time starts anew.
+      const kept: UploadMeta = { ...twin, rightsVersion: UPLOAD_RIGHTS_VERSION, rightsAcceptedAt: now, expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString() };
+      await writeUploadMeta(twin.hash16, kept);
+      return NextResponse.json({ id: uploadId(kept.hash16), paper: uploadMetaToPaper(kept), expiresAt: kept.expiresAt, alreadyUploaded: true }, { headers: PRIVATE_UPLOAD_HEADERS });
+    }
+    const maybe = twins.find((t) => t.as === "maybe")?.copy;
+    if (maybe) {
+      return NextResponse.json({ duplicateOf: { id: uploadId(maybe.hash16), title: maybe.title }, extractedTitle: title }, { status: 409, headers: PRIVATE_UPLOAD_HEADERS });
+    }
+  }
   // DOI deduplicates alternate publisher PDFs; otherwise use identical bytes.
   const documentKey = createHash("sha256").update(`${ownerKey}:${doi?.toLowerCase() ?? hash16}`).digest("hex");
   // 9-12 (A9-10, matrix B7): an idempotent re-upload of bytes already on disk

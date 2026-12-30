@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import type { Paper } from "@/types";
 import type { Note } from "@/lib/notes/types";
 import { useFeedStore } from "@/store/feed";
+import { NOTES_PLACE_LINE, useNotesPlace } from "@/store/notes-place";
 import { newestFirst, notesCiting, readingNoteFor, useNotesHydrated, useNotesStore } from "@/store/notes";
 import { citableFromPaper } from "@/lib/notes/cite";
 import { blankNote, outlineDraft, readingNote, relatedWorkDraft } from "@/lib/notes/templates";
@@ -57,6 +58,7 @@ export function SavedPageView({
   onDraft?: (papers: Paper[], kind: DraftKind) => void;
   onTakeNotes?: (paper: Paper) => void;
 }) {
+  const place = useNotesPlace((s) => s.place);
   const [query, setQuery] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -104,8 +106,11 @@ export function SavedPageView({
           </button>
           {notesReady && list.length === 0 && (
             <span className="annotation text-text-faint">
-              Reading notes and drafts land here — kept in this browser, exported as Markdown.
+              Reading notes and drafts land here — kept in {place === "device" ? "this browser" : "your account"}, exported as Markdown.
             </span>
+          )}
+          {notesReady && list.length > 0 && (
+            <span className="annotation text-text-faint">{NOTES_PLACE_LINE[place]}</span>
           )}
         </div>
         {list.length > 0 && (

@@ -1,6 +1,6 @@
 "use client";
 
-// One note, open in the editor. Notes live in this browser, so the page is
+// One note, open in the editor. Notes are read from this browser, so the page is
 // drawn once the notes store has been read from it — before that there is
 // nothing true to show, not even "not found".
 
@@ -37,7 +37,7 @@ export default function NotePage() {
         <EmptyState
           label="Notes"
           title="This note isn't in this browser."
-          line="Notes are kept on the device they were written on. Export one as Markdown to carry it somewhere else."
+          line="Notes written while signed in are in your account: sign in here to see them. The others stay on the device they were written on; export one as Markdown to carry it somewhere else."
           actions={
             <Link href="/saved" className={COMMAND}>
               ← Saved

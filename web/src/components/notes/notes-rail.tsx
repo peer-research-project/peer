@@ -24,6 +24,7 @@ import { blankNote } from "@/lib/notes/templates";
 import { fileName, toMarkdown } from "@/lib/notes/export";
 import { writePaperDrag } from "@/lib/notes/drag";
 import { newestFirst, readingNoteFor, useNotesStore } from "@/store/notes";
+import { deleteNoteQuestion, useNotesPlace } from "@/store/notes-place";
 import { useFeedStore } from "@/store/feed";
 import { formatTimeAgo } from "@/lib/format";
 import { COMMAND } from "@/components/ui/command";
@@ -174,7 +175,7 @@ export function EditorRail({
   };
 
   const remove = (note: Note) => {
-    if (!window.confirm(`Delete “${note.title.trim() || "Untitled"}”? It is kept only in this browser.`)) return;
+    if (!window.confirm(deleteNoteQuestion(`“${note.title.trim() || "Untitled"}”`, useNotesPlace.getState().place))) return;
     removeNote(note.id);
     if (note.id === currentId) router.push("/saved");
   };

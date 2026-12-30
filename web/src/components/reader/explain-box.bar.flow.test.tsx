@@ -169,7 +169,7 @@ describe("ExplainBox — under 768 px the control is the thumb bar's cell, not a
     run.mounted.unmount();
   });
 
-  it("a Tier 0 reader: offered for a defined term of the paper, not for any other words (a locked block is not shown)", async () => {
+  it("a reader with no key: offered for any words, a term the paper defines or not (re-aimed, the owner, 2026-12-29)", async () => {
     const defined: ExplainSelection = { ...first, passage: "the rafting ratio" };
     const yes = await scenario(base({ canAsk: false, terms: [term], target: defined }));
     await wait();
@@ -178,11 +178,11 @@ describe("ExplainBox — under 768 px the control is the thumb bar's cell, not a
     yes.mounted.unmount();
 
     const other: ExplainSelection = { ...first, passage: "Specimens were machined." };
-    const locked = await scenario(base({ canAsk: false, terms: [term], target: other }));
+    const plain = await scenario(base({ canAsk: false, terms: [term], target: other }));
     await wait();
-    expect(locked.last().pill).toBeUndefined();
-    expect(explainOffered()).toBe(false);
-    locked.mounted.unmount();
+    expect(plain.last().pill).toBeUndefined();
+    expect(explainOffered()).toBe(true);
+    plain.mounted.unmount();
   });
 
   it("takes the offer back when the selection is scrolled wholly out of the viewport, and gives it again when it is scrolled back", async () => {

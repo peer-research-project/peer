@@ -7,7 +7,8 @@ import type { ExplainAnswer } from "@/lib/papers/explain";
 import type { PaperReading } from "@/lib/papers/reading";
 import type { PaperTerm } from "@/lib/papers/report";
 import { defaultProfile, type Paper } from "@/types";
-import { EXPLAIN, PEERS_READING } from "./copy";
+import { ADD_KEY_HREF, signInHref } from "@/lib/navigation/add-key-destination";
+import { BUTTON, EXPLAIN, PEERS_READING } from "./copy";
 import { EvidenceQuote, SectionLinks } from "./evidence-quote";
 import {
   ExplainCard,
@@ -228,7 +229,7 @@ describe("ExplainCard — Tier 0: the paper's own definition (§1h.2)", () => {
     expect(html).toContain("p.2");
   });
 
-  it("is the whole card, with no key: no parts, no loading, no apology", () => {
+  it("with no key is the paper's sentence and what is missing: no parts, no loading, no apology", () => {
     const html = card({ canAsk: false, term: rafting, termWhere: where, status: { kind: "none" } });
 
     expect(html).toContain(SENTENCE);
@@ -236,6 +237,24 @@ describe("ExplainCard — Tier 0: the paper's own definition (§1h.2)", () => {
       expect(html).not.toContain(text);
     }
     expect(html).not.toContain(PEERS_HTML);
+    expect(html).toContain(EXPLAIN.needsKey);
+  });
+
+  // The owner, 2026-12-29: "Explain this" had gone from short selections, with nothing said. It opens on any words now, and says why there is no explanation.
+  it("with nothing to ask, says what is missing and links to it: a key, or for a saved key the sign-in, coming back to the paper", () => {
+    const needs = (over: Parameters<typeof card>[0]) => card({ canAsk: false, status: { kind: "none" }, ...over });
+    const key = needs({});
+    expect(key).toContain(EXPLAIN.needsKey);
+    expect(key).toContain(`href="${ADD_KEY_HREF}"`);
+    expect(key).toContain(`>${BUTTON.addKey}</a>`);
+
+    const signIn = needs({ keyNeedsSignIn: true, signInReturnTo: "/papers/upload%3Aabc" });
+    expect(signIn).toContain(EXPLAIN.needsSignIn);
+    expect(signIn).not.toContain(EXPLAIN.needsKey);
+    expect(signIn).toContain(`href="${signInHref("/papers/upload%3Aabc")}"`);
+    expect(signIn).toContain(`>${BUTTON.signIn}</a>`);
+
+    expect(card({ status: { kind: "answer", answer } })).not.toContain("data-explain-needs-model");
   });
 
   it("stands above the model's two parts when there is a key", () => {

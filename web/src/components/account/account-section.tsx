@@ -41,6 +41,7 @@ import {
   type AuthState,
 } from "./use-auth-user";
 import { requestProfileFlush, type AuthOutcome } from "@/components/profile-sync";
+import { requestNotesFlush } from "@/components/notes-sync";
 import { useFeedSyncStatus } from "@/components/feed-sync";
 import {
   SIGN_IN_NOT_SET_UP,
@@ -203,6 +204,8 @@ export function signOutKeysCopy(keyLabels: readonly string[]): SignOutKeysCopy {
  *  a DOM or a click simulator. */
 export interface SignOutSubmitDeps {
   requestFlush: () => Promise<boolean>;
+  /** The notes' own last send, beside the profile's; absent means there is nothing to send. */
+  requestNotesFlush?: () => Promise<boolean>;
   feedPushFailed: boolean;
   confirmingSignOut: boolean;
   /** OWN-KEY lane 4 — the names of the keys this browser holds
@@ -242,8 +245,8 @@ export async function handleSignOutSubmitCore(
   if (guard.current) return; // a flush is already running — ignore this duplicate submit
   guard.current = true;
   try {
-    const profileFlushed = await deps.requestFlush();
-    const stillUnsynced = hasUnsyncedChanges(!profileFlushed, deps.feedPushFailed);
+    const [profileFlushed, notesFlushed] = await Promise.all([deps.requestFlush(), deps.requestNotesFlush?.() ?? true]);
+    const stillUnsynced = hasUnsyncedChanges(!profileFlushed, deps.feedPushFailed) || !notesFlushed;
     // OWN-KEY lane 4 — keys this browser holds prompt too; "none" (nothing
     // unsynced, no key) still submits exactly as before.
     const prompt = signOutPrompt({ unsynced: stillUnsynced, keyLabels: deps.keyLabels ?? [] });
@@ -495,6 +498,7 @@ export function AccountSection({ className = "" }: { className?: string }) {
       await handleSignOutSubmitCore(
         {
           requestFlush: requestProfileFlush,
+          requestNotesFlush,
           feedPushFailed,
           confirmingSignOut,
           keyLabels,

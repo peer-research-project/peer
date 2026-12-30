@@ -14,7 +14,7 @@
 //   5. the colour strip raised at the selection's first line (`useHighlightStrip`).
 //
 // It opens no window, reserves no column and is no stacked card: a highlight is quicker than that. It needs no key and no model (Tier 0)
-// and sends nothing anywhere: the highlight is a block of the note in this browser.
+// and sends nothing itself: the highlight is a block of the paper's note, and goes where notes go (`lib/notes/sync.ts`).
 
 import { useCallback } from "react";
 import type { Paper } from "@/types";

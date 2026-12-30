@@ -6,6 +6,9 @@ import type { Paper } from "@/types";
 import { UPLOAD_BUTTON } from "@/lib/briefing/copy";
 import { UploadConsentDialog } from "./upload-consent-dialog";
 import { UploadMatchConfirmDialog } from "./upload-match-confirm-dialog";
+import { UploadDuplicateDialog } from "./upload-duplicate-dialog";
+import { requestUploadTidy } from "@/components/notes-sync";
+import { useUploadNotice } from "./upload-notice";
 import { UPLOAD_RIGHTS_VERSION } from "@/lib/papers/upload-policy";
 import { useProfileStore } from "@/store/profile";
 import { cn } from "@/lib/cn";
@@ -18,6 +21,14 @@ interface UploadResponse {
   paper: Paper;
   /** 9-31: only present when this upload bound to a `targetPaper`. */
   attached?: { title: string; band: "doi" | "strong" | "confirm" };
+  /** The reader already had this paper: `paper` is that copy, and nothing new was stored. */
+  alreadyUploaded?: true;
+}
+
+/** The PDF may be a paper the reader already has; they say which. */
+interface MaybeDuplicateResponse {
+  duplicateOf: { id: string; title: string };
+  extractedTitle: string;
 }
 
 /** 9-31 (A9-09): the "confirm" band's own 409 shape — a partial title
@@ -157,6 +168,7 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
   // overlap that needs an explicit yes before the same file is re-submitted
   // with `confirm=1`.
   const [pendingMatch, setPendingMatch] = useState<{ file: File; extractedTitle: string } | null>(null);
+  const [pendingDuplicate, setPendingDuplicate] = useState<{ file: File; id: string; title: string; extractedTitle: string } | null>(null);
   const recordUpload = useProfileStore((s) => s.recordUploadPreference);
 
   const chooseFile = (file: File) => {
@@ -167,7 +179,7 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
     setPendingFile(file);
   };
 
-  const upload = async (file: File, confirmMatch = false) => {
+  const upload = async (file: File, confirmMatch = false, keepBoth = false) => {
     setError(null);
     if (!uploadsReady(availability)) { setShowAvailability(true); return; }
     if (!looksLikePdf(file)) {
@@ -193,6 +205,7 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
       form.set("rightsVersion", UPLOAD_RIGHTS_VERSION);
       if (targetPaper) form.set("targetPaper", JSON.stringify({ id: targetPaper.id, title: targetPaper.title, doi: targetPaper.doi }));
       if (confirmMatch) form.set("confirm", "1");
+      if (keepBoth) form.set("duplicate", "keep");
       // Not `apiFetch`: it sets `Content-Type: application/json` on any
       // request with a body that doesn't already carry one, which would
       // corrupt a multipart request — the browser must set its own
@@ -202,7 +215,11 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
       // Show the dialog and stop; the button returns to normal so the
       // reader can also just cancel and try a different file.
       if (res.status === 409) {
-        const body: Partial<NeedsConfirmationResponse> = await res.json().catch(() => ({}));
+        const body: Partial<NeedsConfirmationResponse & MaybeDuplicateResponse> = await res.json().catch(() => ({}));
+        if (body.duplicateOf && typeof body.extractedTitle === "string") {
+          setPendingDuplicate({ file, ...body.duplicateOf, extractedTitle: body.extractedTitle });
+          return;
+        }
         if (body.needsConfirmation && typeof body.extractedTitle === "string") {
           setPendingMatch({ file, extractedTitle: body.extractedTitle });
           return;
@@ -214,6 +231,8 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
       }
       const data = (await res.json()) as UploadResponse;
       recordUpload(data.paper);
+      if (!targetPaper) requestUploadTidy();
+      if (data.alreadyUploaded) useUploadNotice.setState({ paperId: data.id });
       if (onUploaded) onUploaded(data.paper);
       else router.push(`/papers/${encodeURIComponent(data.id)}`);
       // Deliberately not resetting `isUploading` on the success path: the
@@ -297,6 +316,15 @@ export function UploadButton({ className = "", targetPaper, onUploaded }: {
           extractedTitle={pendingMatch.extractedTitle}
           onCancel={() => setPendingMatch(null)}
           onConfirm={() => { const file = pendingMatch.file; setPendingMatch(null); void upload(file, true); }}
+        />
+      )}
+      {pendingDuplicate && (
+        <UploadDuplicateDialog
+          title={pendingDuplicate.title}
+          extractedTitle={pendingDuplicate.extractedTitle}
+          onCancel={() => setPendingDuplicate(null)}
+          onOpen={() => { const { id } = pendingDuplicate; setPendingDuplicate(null); router.push(`/papers/${encodeURIComponent(id)}`); }}
+          onKeepBoth={() => { const { file } = pendingDuplicate; setPendingDuplicate(null); void upload(file, false, true); }}
         />
       )}
       {error && (

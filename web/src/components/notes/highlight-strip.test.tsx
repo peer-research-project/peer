@@ -11,17 +11,15 @@ import {
   HighlightStrip,
   HighlightStripView,
   HighlightSwatches,
-  STRIP_MIN_WIDTH_PX,
   SWATCH_HIT_PX,
   nextSwatch,
   pickHighlightColour,
   removeStripHighlight,
-  stripPlace,
   useHighlightStrip,
 } from "./highlight-strip";
 
 // P11-07 (owner item 8; B P11-04 §5; ruling §1h.112 D3): the colour strip — the six presets as a radio group (named, the current one
-// ringed, a 24-px hit area each), a remove button, wrapping to two rows in a narrow margin — and the store that says which highlight
+// ringed, a 24-px hit area each), a remove button, in one row — and the store that says which highlight
 // it is for. What closes it is in highlight-strip.close.test.tsx. Every text is invented.
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -147,30 +145,10 @@ describe("HighlightSwatches — the six presets", () => {
   });
 });
 
-describe("stripPlace — where the strip stands", () => {
-  it("is at the mark's top and the margin's left, as wide as the margin", () => {
-    expect(stripPlace({ top: 300, left: 900, width: 260, viewportHeight: 800 })).toEqual({ left: 900, top: 300, maxWidth: 260 });
-  });
-
-  it("is never narrower than its six colours: the margin narrower than that does not squeeze them", () => {
-    expect(STRIP_MIN_WIDTH_PX).toBeGreaterThanOrEqual(SWATCH_HIT_PX * 6);
-    expect(stripPlace({ top: 300, left: 900, width: 100, viewportHeight: 800 }).maxWidth).toBe(STRIP_MIN_WIDTH_PX);
-  });
-
-  it("stays inside the window: a mark scrolled above it or below it leaves the strip at the edge", () => {
-    const above = stripPlace({ top: -120, left: 900, width: 260, viewportHeight: 800 });
-    const below = stripPlace({ top: 5000, left: 900, width: 260, viewportHeight: 800 });
-    expect(above.top).toBeGreaterThanOrEqual(0);
-    expect(above.top).toBeLessThanOrEqual(12);
-    expect(below.top).toBeLessThan(800 - 2 * SWATCH_HIT_PX);
-    expect(below.top).toBeGreaterThan(600);
-  });
-});
-
 describe("HighlightStripView", () => {
-  const place = { left: 900, top: 300, maxWidth: 260 };
+  const place = { left: 900, top: 300 };
 
-  it("is a toolbar named Highlight: the six colours and a Remove button, fixed at its place, wrapping inside the margin's width", () => {
+  it("is a toolbar named Highlight: the six colours and a Remove button, in one row, fixed at its place", () => {
     const html = renderToStaticMarkup(createElement(HighlightStripView, { colour: "green", place, onPick: () => {}, onRemove: () => {}, blockId: "h1" }));
     expect(html).toContain('role="toolbar"');
     expect(html).toContain('aria-label="Highlight"');
@@ -180,10 +158,9 @@ describe("HighlightStripView", () => {
     expect(html).toContain(">Remove<");
     expect(html).toMatch(/left:900px/);
     expect(html).toMatch(/top:300px/);
-    expect(html).toMatch(/max-width:260px/);
     expect(html).toMatch(/width:max-content/);
     expect(html).toMatch(/class="[^"]*\bfixed\b/);
-    expect(html).toMatch(/class="[^"]*\bflex-wrap\b/); // two rows when the margin is narrow, not an overflow
+    expect(html).not.toMatch(/\bflex-wrap\b/);
     expect(html).toMatch(/class="[^"]*\bz-\[70\]/); // over a stacked card, as the old pill was
   });
 
@@ -205,7 +182,7 @@ describe("HighlightStripView", () => {
 });
 
 describe("HighlightStrip — connected to the paper's note", () => {
-  const props = (noteId: string, blockId: string) => ({ noteId, blockId, top: 300, left: 900, width: 260 });
+  const props = (noteId: string, blockId: string) => ({ noteId, blockId, place: { left: 900, top: 300 } });
   function makeHighlight(colour: "yellow" | "blue" = "yellow") {
     const noteId = useNotesStore.getState().ensureReadingNote({ id: PAPER_ID, title: "A Paper", authors: ["Ann Lee"] });
     const made = useNotesStore.getState().addHighlight(noteId, { paperId: PAPER_ID, paragraphId: PARAGRAPH, passage: "the tide pools", paragraphText: TEXT, hint: 4, colour })!;

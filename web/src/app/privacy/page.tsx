@@ -27,7 +27,7 @@ const SECTIONS = [
     label: "If you sign in",
     body: [
       "Signing in is GitHub or Google OAuth through Supabase. Peer receives the account id and email address the provider returns, and stores them in its own database.",
-      "From then on these are stored against your account: the topics, methods, journals, school and lab you enter; the free-text project and challenges you write; your feed and digest settings; papers you save; papers you open; likes and dismissals; and digests that were sent to you.",
+      "From then on these are stored against your account: the topics, methods, journals, school and lab you enter; the free-text project and challenges you write; your feed and digest settings; papers you save; papers you open; likes and dismissals; the notes and highlights you make; and digests that were sent to you.",
       "A like or a dismissal is kept as a small ledger of concepts, which is what makes tomorrow's briefing different from today's.",
       "Signing in carries what you had saved and opened in this browser into your account. Signing out clears this browser's copy, including the reading graph — which is kept only in this browser, never on Peer's servers, so it does not come back when you sign in again.",
       // P4-00c (N7): written from `lib/papers/upload-store.ts` (the three objects, the
@@ -44,14 +44,16 @@ const SECTIONS = [
   {
     label: "Your notes",
     body: [
-      "Notes and drafts you write — in the notes window on a paper, or from the Saved page — and the answers from Explain this that you save as a note are kept only in this browser. Peer never sends them to its servers, and signing in does not copy them into your account.",
-      "Signing out leaves them in place — they were never an account's, so signing out has nothing to take back. On a shared computer, delete them before you leave. Clearing site data deletes them for good; export a note (text, Markdown, Word or PDF) to keep a copy.",
+      "Your notes are the notes and drafts you write — in the notes window on a paper, or from the Saved page — your highlights, and the answers from Explain this that you save as a note. Signed out, they are kept only in this browser: Peer never sends them to its servers, and clearing site data deletes them for good. Export a note (text, Markdown, Word or PDF) to keep a copy.",
+      "Signed in, they are stored against your account, so you find them on every device you sign in on. The notes already in this browser when you sign in go into your account with them. A note holds the words you marked in the paper, its title, authors and DOI, and what you wrote. Peer uses them for nothing but showing them to you: no model reads them and they do not change your briefing.",
+      "For a private PDF you uploaded, the words you marked are the PDF's own text. They stay in your account with the note after the PDF itself is removed.",
+      "Deleting a note removes its words from your account and from your other devices the next time they open Peer; what stays is the note's id, so that no device brings it back. Signing out takes your notes out of this browser's pages. A change that had not reached your account by then is kept aside in this browser and sent when you sign in here again.",
     ],
   },
   {
     label: "Your bookmarks",
     body: [
-      "A bookmark you set in a paper — its place, the heading above it and the first words there — is kept only in this browser. Peer never sends it to its servers, and signing in does not copy it into your account. Signing out leaves it in place; remove it in the paper's bookmark tab, or clear site data to delete them all. The highlights that tab lists are part of your notes.",
+      "A bookmark you set in a paper — its place, the heading above it and the first words there — is kept only in this browser. Peer never sends it to its servers, and signing in does not copy it into your account, so it is not on your other devices. Signing out leaves it in place; remove it in the paper's bookmark tab, or clear site data to delete them all. The highlights that tab lists are part of your notes.",
     ],
   },
   {
@@ -101,7 +103,7 @@ const SECTIONS = [
       "Peer's server keeps three things. First, each answer it gives, in memory, for up to an hour, so the same passage asked about again is answered without another model call; it is filed under hashes of the document, the passage and the thread, never under who asked.",
       "Second, one log line for each answer it gives: how many characters went out and came back and, if you are signed in, a shortened hash of your account id — never the passage, the paper's words or anything you wrote.",
       "Third, if you are signed in, a count of this account's requests this hour, a number and nothing else, kept so the hourly limit can hold; it holds no text.",
-      "In this browser, and only here, Peer keeps what you asked about, for each paper: the passage, where it sits in the paper, the answer and the thread. For an uploaded PDF the passage is the PDF's own text. None of it is stored against your account, and signing in does not copy it there. A passage you have asked about before opens from this copy with no new request. Signing out leaves it in place; clearing this site's data in your browser removes it.",
+      "In this browser, and only here, Peer keeps what you asked about, for each paper: the passage, where it sits in the paper, the answer and the thread. For an uploaded PDF the passage is the PDF's own text. None of it is stored against your account, and signing in does not copy it there, unless you save an answer as a note: then it is one of your notes. A passage you have asked about before opens from this copy with no new request. Signing out leaves it in place; clearing this site's data in your browser removes it.",
     ],
   },
   {
@@ -191,7 +193,7 @@ export default function PrivacyPage() {
       ))}
 
       <p className="annotation text-text-faint mt-12">
-        Last changed 2026-10-28 · changes to this page ship in the{" "}
+        Last changed 2026-12-30 · changes to this page ship in the{" "}
         <Link href="/changelog" className="underline decoration-border-strong underline-offset-4 hover:text-heading">
           changelog
         </Link>

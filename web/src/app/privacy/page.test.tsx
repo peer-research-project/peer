@@ -41,9 +41,19 @@ describe("/privacy — Your questions (P2-03)", () => {
   });
 
   // The owner, 2026-12-29: an answer kept as a note is a note, held where the notes are.
-  it("says an answer saved as a note stays in this browser with the notes", () => {
+  // 2026-12-30: and notes go into the account of a signed-in reader (`lib/notes/sync.ts`).
+  it("says an answer saved as a note is one of the notes, and where the notes are: this browser signed out, the account signed in", () => {
     const entry = html.slice(html.indexOf(">Your notes<"), html.indexOf(">Your bookmarks<"));
-    expect(entry).toContain("and the answers from Explain this that you save as a note are kept only in this browser. Peer never sends them to its servers");
+    expect(entry).toContain("and the answers from Explain this that you save as a note. Signed out, they are kept only in this browser: Peer never sends them to its servers");
+    expect(entry).toContain("Signed in, they are stored against your account, so you find them on every device you sign in on.");
+    expect(entry).toContain("They stay in your account with the note after the PDF itself is removed.");
+  });
+
+  it("is true of the code: nothing else on the server reads the notes table, so no model and no briefing sees a note", () => {
+    const users = (readdirSync(join(process.cwd(), "src"), { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && readFileSync(join(process.cwd(), "src", file), "utf8").includes('from("reader_notes")'))
+      .map((file) => file.replace(/\\/g, "/"));
+    expect(users).toEqual(["app/api/notes/route.ts"]);
   });
 
   // The owner, 2026-12-29: bookmarks. Kept by a store no sync reads, and the sign-out touches only the feed, the profile and the Jev report.
@@ -82,7 +92,7 @@ const EXPLAIN_PARAGRAPHS = [
   "Peer's server keeps three things. First, each answer it gives, in memory, for up to an hour, so the same passage asked about again is answered without another model call; it is filed under hashes of the document, the passage and the thread, never under who asked.",
   "Second, one log line for each answer it gives: how many characters went out and came back and, if you are signed in, a shortened hash of your account id — never the passage, the paper's words or anything you wrote.",
   "Third, if you are signed in, a count of this account's requests this hour, a number and nothing else, kept so the hourly limit can hold; it holds no text.",
-  "In this browser, and only here, Peer keeps what you asked about, for each paper: the passage, where it sits in the paper, the answer and the thread. For an uploaded PDF the passage is the PDF's own text. None of it is stored against your account, and signing in does not copy it there. A passage you have asked about before opens from this copy with no new request. Signing out leaves it in place; clearing this site's data in your browser removes it.",
+  "In this browser, and only here, Peer keeps what you asked about, for each paper: the passage, where it sits in the paper, the answer and the thread. For an uploaded PDF the passage is the PDF's own text. None of it is stored against your account, and signing in does not copy it there, unless you save an answer as a note: then it is one of your notes. A passage you have asked about before opens from this copy with no new request. Signing out leaves it in place; clearing this site's data in your browser removes it.",
 ] as const;
 
 const escapeText = (text: string): string => text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
@@ -514,8 +524,8 @@ describe("/privacy — Say it plainly (P4-01)", () => {
     expect(entry).toContain(`“${PLAIN.button}”`);
   });
 
-  it("keeps the date: the page last changed 2026-10-28 (\"Check key\" in Your own model key), after this entry's 2026-10-07", () => {
-    expect(html).toContain("Last changed 2026-10-28");
+  it("keeps the date: the page last changed 2026-12-30 (Your notes: the account), after this entry's 2026-10-07", () => {
+    expect(html).toContain("Last changed 2026-12-30");
   });
 
   it("holds no 'skip' or 'don't read' wording, no allowance and no plan (the copy rules)", () => {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The owner, 2026-12-29: "when selecting certain words, the window for function options … should be right next to the selected words". Where the group stands, as the component does it:
 // it reads the selection's first and last line from the selection and the open cards from the page, stands beside the words (`toolbarPlace`) whatever the window's width and whether or
 // not a margin is registered, and reads both again when they can have moved. This suite held the group clear of the controls of the card it stood over in the margin (P11-49 rule 1);
-// the group has left the margin, and that rule is the highlight strip's (`selection-toolbar.place.test.tsx`). Like the component's other flow suite it runs on the minimal hook runtime
+// the group has left the margin, and that rule is retired. Like the component's other flow suite it runs on the minimal hook runtime
 // with a stubbed window and document; the margin is stubbed through `useMarginRect`. Every number is invented.
 const stub = vi.hoisted(() => ({ margin: null as unknown }));
 vi.mock("react", async (importOriginal) => {
@@ -68,10 +68,10 @@ const selection = (): ExplainSelection => ({
   measure: () => ({ rect: lines[lines.length - 1], bounds: around(), ...(lines.length > 1 ? { first: lines[0], last: lines[lines.length - 1] } : {}) }),
 });
 type Props = Parameters<typeof SelectionToolbar>[0];
-const base = (): Props => ({ target: selection(), canExplain: true, onExplain: vi.fn(), onTakeNote: vi.fn() });
+const base = (): Props => ({ target: selection(), onExplain: vi.fn(), onTakeNote: vi.fn() });
 const viewOf = (tree: ReactNode) => (tree && typeof tree === "object" && "props" in tree ? (tree as ReactElement<{ place: Look["place"]; onExplain: () => void }>).props : null);
 
-/** A card as the page draws it: its box and kind. What it holds is asked of it only by the highlight strip, so a question put to the card is written down. */
+/** A card as the page draws it: its box and kind. Nothing asks what it holds: a question put to the card is written down. */
 const card = (kind: string, box: Box) => ({
   getAttribute: (name: string) => (name === "data-margin-card" ? kind : null),
   getBoundingClientRect: () => sized(box),
