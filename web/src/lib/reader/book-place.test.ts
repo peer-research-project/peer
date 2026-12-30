@@ -226,6 +226,27 @@ describe("keepBookPlace — what the reader pressed", () => {
     }
   });
 
+  it("keeps the words the reader was brought to as it keeps words that were pressed, on the spread and in the window", () => {
+    const went = (way: "press" | "arrive" | "hold") => {
+      const b = paper();
+      const place = keepBookPlace();
+      b.open(3);
+      b.state.top = -300;
+      // Character 5,900 of the paper, near the foot of the third spread: 900 into its sixth paragraph.
+      if (way === "press") place.press(b.el, b.layout(), press(null, 5903));
+      else if (way === "arrive") place.arrive(b.el, b.layout(), { block: b.blocks[5].block as unknown as Element, character: { node: b.blocks[5].node as unknown as Text, offset: 903 } });
+      else place.hold(b.el, b.layout());
+      b.resize(...NARROW);
+      place.follow(b.el, b.layout());
+      return { shown: b.shown(), rolled: b.state.rolled };
+    };
+    const arrived = went("arrive");
+    expect(arrived).toEqual(went("press"));
+    expect(arrived.shown[0] <= 5903 && 5903 < arrived.shown[1]).toBe(true);
+    // Without it the narrower book, held by its first words alone, would leave them on the next spread.
+    expect(went("hold").shown[1]).toBeLessThanOrEqual(5903);
+  });
+
   it("shows the figure with what stood round it: the spread's first words too, unless the figure stood too far down for both", () => {
     // The figure begins the old spread: it begins the new one, wherever the narrower columns happen to break.
     for (const before of [2000, 4000, 6000, 8000]) {
@@ -492,6 +513,22 @@ describe("keepBookPlace — the window", () => {
     b.resize(...WIDE);
     place.follow(b.el, b.layout());
     expect([b.state.top, b.page()]).toEqual([-60, 5]);
+  });
+
+  it("brings them back again where the text is made narrower twice before the card stands, and still gives the window back when it closes", () => {
+    const { b, place } = pressedLow(8450, -60);
+    // Low on their page for a moment, then at the head of a column in two widths after each other.
+    b.resize(1100, 800);
+    place.follow(b.el, b.layout());
+    expect(b.state.top).toBe(-60);
+    for (const [width, perColumn] of [NARROW, [900, 650]] as const) {
+      b.resize(width, perColumn);
+      place.follow(b.el, b.layout());
+      expect(b.state.top).toBe(110);
+    }
+    b.resize(...WIDE);
+    place.follow(b.el, b.layout());
+    expect(b.state.top).toBe(-60);
   });
 
   it("does not put the window back over a scroll of the reader's own", () => {

@@ -56,6 +56,7 @@
 import { useEffect, type RefObject } from "react";
 import { DOCK_TOP_PX, PAGE_ZOOM_ROOT } from "@/components/reader/explain-dock";
 import { readPageZoom } from "@/lib/reader/margin";
+import { WINDOW_MOVED } from "./book-window";
 import { paragraphAtTop } from "@/lib/notes/return-to-paper";
 import { readReadingInteraction, restoreReadingInteraction, resolveTextPosition, textPosition, type TextPosition } from "./reading-position";
 
@@ -229,6 +230,8 @@ export interface KeepPlaceEnv {
   onResponsive?(run: () => void): () => void;
   /** Actual wheel/key/touch/pointer input, distinct from a native clamp scroll. */
   onIntervention?(run: () => void): () => void;
+  /** Told when a jump, or the book, has scrolled the window on purpose (`book-window.ts`): where it stands now is the place, and it is held on from there. */
+  onMoved?(run: () => void): () => void;
   beginInteractionHold?(): void;
   restoreInteraction?(): void;
 }
@@ -345,11 +348,13 @@ export function keepPlace(env: KeepPlaceEnv): () => void {
     own = null;
     read();
   });
+  const stopMoved = env.onMoved?.(read);
   return () => {
     stopScroll();
     stopObserving();
     stopResponsive?.();
     stopIntervention?.();
+    stopMoved?.();
   };
 }
 
@@ -456,6 +461,10 @@ export function domEnv(source: Element | (() => Element | null), scope?: Element
     onScroll(run) {
       window.addEventListener("scroll", run, { passive: true });
       return () => window.removeEventListener("scroll", run);
+    },
+    onMoved(run) {
+      window.addEventListener(WINDOW_MOVED, run);
+      return () => window.removeEventListener(WINDOW_MOVED, run);
     },
     observe(run) {
       if (typeof ResizeObserver === "undefined") return () => {};

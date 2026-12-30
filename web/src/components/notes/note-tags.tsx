@@ -279,6 +279,9 @@ export function highlightMarks(id: string): string {
   return `mark[data-highlight="${quoted}"], mark[data-highlight-part="${quoted}"]`;
 }
 
+/** The selector of a note's marks: its own (`data-note`) and the parts of it nested in an earlier note's (`data-note-part`), by its number. */
+export const noteMarks = (n: number): string => `mark[data-note="${n}"], mark[data-note-part="${n}"]`;
+
 /**
  * Scroll the paper to the sticky's passage — or, P11-09, to a highlight's — and mark it for `FLASH_MS`; when the paper is not
  * on this page, go to its page at the paragraph. The reading page of that paper (registered) first brings the paper's text on show.
@@ -301,7 +304,7 @@ export function goToPassage(
       "highlightId" in anchor
         ? Array.from(el.querySelectorAll(highlightMarks(anchor.highlightId)))
         : anchor.start !== undefined
-          ? Array.from(el.querySelectorAll(`mark[data-note="${anchor.n}"], mark[data-note-part="${anchor.n}"]`))
+          ? Array.from(el.querySelectorAll(noteMarks(anchor.n)))
           : [];
     // P11-28: a highlight on a page block — a Summary block, the answers — can stand far down a tall block (the answers are one): the first of its marks is scrolled
     // to, centred; the block's top is scrolled to for everything else, as it always was.

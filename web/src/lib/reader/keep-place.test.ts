@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { paragraphAtTop } from "@/lib/notes/return-to-paper";
 import { COLUMN_SELECTOR, EDGE_PX, MIN_SHIFT_PX, PLACE_LINE_PX, SETTLE_MS, atEdge, domEnv, heldPlace, keepPlace, layoutKey, shiftToKeep, type KeepPlaceEnv as Env, type View } from "./keep-place";
 import { createReflowPage, type SimParagraph } from "@/test-support/reflow-page";
+import { WINDOW_MOVED } from "./book-window";
 
 // P11-45 (A P11-43's note "The place is not kept when a boundary is dragged"; ruling §1h.146): the reader's place survives a re-flow.
 //
@@ -380,6 +381,38 @@ describe("keepPlace — the paragraph at the top stays at the top", () => {
     keepPlace(envOf(p, { paragraph: () => null }));
     p.reflow(492);
     expect(p.calls).toEqual([]);
+  });
+
+  it("keeps the place a jump went to, where the card that opens with it re-flows the text before the jump's scroll event comes", () => {
+    const p = page();
+    readAt(p, "paper-section-3-p4", 0.5);
+    let moved = () => {};
+    const unheard = vi.fn();
+    const stop = keepPlace(envOf(p, { onMoved: (run) => { moved = run; return unheard; } }));
+    const jump = (id: string) => { p.scroll(p.scrollY + p.box(id).top - LINE); moved(); };
+    jump("paper-section-5-p2");
+    p.reflow(492);
+    expect([p.top()!.id, Math.abs(p.drift("paper-section-5-p2", 0)) <= 1]).toEqual(["paper-section-5-p2", true]);
+    // And one made while that re-flow is still settling.
+    jump("paper-section-1-p7");
+    p.reflow(476);
+    expect([p.top()!.id, Math.abs(p.drift("paper-section-1-p7", 0)) <= 1]).toEqual(["paper-section-1-p7", true]);
+    expect(unheard).not.toHaveBeenCalled();
+    stop();
+    expect(unheard).toHaveBeenCalledTimes(1);
+  });
+
+  it("is told of a jump by the window, on the real page, until it stops listening", () => {
+    const heard = new EventTarget();
+    vi.stubGlobal("window", heard);
+    vi.stubGlobal("document", { getElementById: () => null });
+    const run = vi.fn();
+    const stop = domEnv({} as Element).onMoved!(run);
+    heard.dispatchEvent(new Event(WINDOW_MOVED));
+    stop();
+    heard.dispatchEvent(new Event(WINDOW_MOVED));
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("stops listening when it is stopped: no scroll listener, no observer, no correction", () => {

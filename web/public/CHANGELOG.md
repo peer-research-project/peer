@@ -13,6 +13,11 @@ Bookmarks, a list of your highlights, and pages that stay where you are reading.
   kept in this browser only.
 - **Your highlights in one list.** Under the bookmarks, the same tab lists every
   sentence you highlighted in the paper, in reading order. Press one to go to it.
+- **Your notes in one list.** A third tab, "notes", stands beside Contents and
+  bookmark at the left of a paper. It lists every passage you took a note on:
+  the first two lines of the passage and the first two lines of your note.
+  Press one to go to those words and open the note at the right of the text.
+  The next one you press takes its place, so the panel does not fill up.
 - **Press a figure's name to see it.** Where the text says "Figure 3" or
   "Fig. 3", press it: the figure opens large at the right, and the text stays
   where it is. Figures of the supplement, or that Peer could not get from the

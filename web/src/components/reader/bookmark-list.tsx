@@ -23,9 +23,20 @@ export function bookmarkWords({ section, place }: Pick<Bookmark, "section" | "pl
 
 /** Where a highlight stands in the paper, by its block's id: its section, its block there (a heading before its paragraphs), its first character. What is not the
  *  paper's own text — the Summary, the answers — comes after it. */
-function orderOf({ paragraphId, start, kind }: PassageSegment): [number, number, number] {
+function orderOf({ paragraphId, start, kind }: Pick<PassageSegment, "paragraphId" | "start" | "kind">): [number, number, number] {
   const at = /^paper-section-(\d+)-p(\d+)$/.exec(paragraphId);
   return at ? [Number(at[1]), kind === "heading" ? -1 : Number(at[2]), start] : [Infinity, 0, start];
+}
+
+/** The entries in reading order; `at` is where one's words begin. */
+export function inReadingOrder<Entry>(entries: readonly Entry[], at: (entry: Entry) => Parameters<typeof orderOf>[0]): Entry[] {
+  return entries
+    .map((entry) => ({ entry, order: orderOf(at(entry)) }))
+    .sort((a, b) => {
+      const differs = a.order.findIndex((value, index) => value !== b.order[index]);
+      return differs < 0 ? 0 : a.order[differs] - b.order[differs];
+    })
+    .map(({ entry }) => entry);
 }
 
 export interface HighlightEntry {
@@ -37,13 +48,9 @@ export interface HighlightEntry {
 export function highlightsOf(note: Pick<Note, "blocks"> | undefined, paperId: string): HighlightEntry[] {
   const entries = (note?.blocks ?? []).flatMap((block) => {
     const spot = readHighlight(block);
-    return spot && spot.paperId === paperId ? [{ id: block.id, spot, order: orderOf(highlightSegments(spot)[0]) }] : [];
+    return spot && spot.paperId === paperId ? [{ id: block.id, spot }] : [];
   });
-  entries.sort((a, b) => {
-    const at = a.order.findIndex((value, index) => value !== b.order[index]);
-    return at < 0 ? 0 : a.order[at] - b.order[at];
-  });
-  return entries.map(({ id, spot }) => ({ id, spot }));
+  return inReadingOrder(entries, ({ spot }) => highlightSegments(spot)[0]);
 }
 
 export function BookmarkList({ paperId, reveal }: { paperId: string; /** Brings the paper's text on show first, where the other tab is. */ reveal: (run: () => void) => void }) {
