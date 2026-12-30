@@ -136,6 +136,7 @@ const SECTIONS = [
       "When you ask for something a model does, your browser sends the request to Peer's server with your key attached, and the server passes it to the provider you chose. The key is used for that request and is not stored.",
       "If you press Check key, your browser sends the key to Peer's server, which makes one short request to that provider to see whether it accepts the key. Peer keeps neither the key nor the provider's answer. The server writes at most one log line for the check — the provider, the model, the token counts, how long it took and whether it worked — and never the key or anything you wrote. If you are signed in, the server also counts this account's checks this hour, a number and nothing else, kept so the limit of ten checks an hour can hold.",
       "Your key does not travel with your account: Peer never stores it on its server, so on another device you add it again, and signing out removes it from this browser.",
+      "When you are signed in and this browser has no key, Peer asks once whether you want to add one. If you say no, that answer is kept in this browser, and only there, so that Peer does not ask again.",
     ],
   },
   {

@@ -21,6 +21,7 @@ import { UploadNotice } from "@/components/briefing/upload-notice";
 import { ThemeSync } from "@/components/theme-sync";
 import { TabIconSync } from "@/components/tab-icon-sync";
 import { FirstRunGate } from "@/components/first-run";
+import { KeyReminder } from "@/components/key-reminder";
 import { StoreHydrator } from "@/components/store-hydrator";
 
 // Primary UI sans — Delphi-style interface text
@@ -158,6 +159,7 @@ export default function RootLayout({
         <NotesSync />
         <UploadNotice />
         <FirstRunGate />
+        <KeyReminder />
               {/* Page counts only — how many people arrived and where they
             landed. It records the page, never who was on it. */}
         <Analytics />
