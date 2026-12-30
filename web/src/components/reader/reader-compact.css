@@ -48,7 +48,7 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-heading) 12%, transparent);
 }
 .reader-left [data-map-title] { margin-top: 2px; }
-/* The contents pane's two tabs, "Contents" and "bookmark". The pin button keeps the pane's top right corner. */
+/* The contents pane's three tabs, "Contents", "bookmark" and "notes". The pin button keeps the pane's top right corner. */
 .reader-contents-tabs { display: flex; gap: 18px; padding-right: 40px; border-bottom: 1px solid var(--color-border); }
 .reader-contents-tabs .reader-tab { min-height: 32px; padding: 0 0 6px; }
 .reader-contents [data-map-title] { display: none; }
@@ -67,6 +67,12 @@
 /* A highlight wears its colour down its side; Bold and Circle are drawn as they are in the paper. */
 .reader-bookmark-highlight { grid-column: 1 / -1; padding: 5px 8px; margin: 3px 0; border-left: 4px solid var(--color-border-strong); }
 .reader-bookmark-highlight[data-mark="bold"] .reader-bookmark-words { font-weight: 700; }
+/* A note: the words it was taken on, down the side in the colour of a note's mark, and what it says. Two lines of each. */
+.reader-note-list { display: flex; flex-direction: column; gap: 6px; }
+.reader-note { grid-column: 1 / -1; gap: 4px; padding: 7px 8px; }
+.reader-note-passage { padding-left: 8px; border-left: 3px solid var(--color-anchor); }
+.reader-note-text { color: var(--color-text); white-space: pre-line; overflow-wrap: anywhere; }
+.reader-note-text[data-empty] { color: var(--color-text-faint); }
 .reader-bookmark-remove { width: 32px; height: 32px; border-radius: 7px; color: var(--color-text-faint); font-size: 16px; cursor: pointer; }
 .reader-bookmark-remove:hover { color: var(--color-heading); }
 .reader-bookmark-lost { grid-column: 1 / -1; padding: 0 8px 7px; color: var(--color-text-muted); }

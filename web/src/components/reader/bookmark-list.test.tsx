@@ -113,17 +113,21 @@ describe("the paper's bookmarks in the bookmark tab", () => {
   });
 });
 
-describe("the contents pane's two tabs", () => {
-  const tabs = (...presses: ((view: ReactNode) => void)[]) => play(() => ContentsTabs({ contents: "the map", bookmarks: "the list" }), ...presses);
+describe("the contents pane's three tabs", () => {
+  const tabs = (...presses: ((view: ReactNode) => void)[]) => play(() => ContentsTabs({ contents: "the map", bookmarks: "the list", notes: "the notes" }), ...presses);
   const parts = (view: ReactNode, role: string) => all(view).filter((one) => one.props.role === role);
   const read = (view: ReactNode) => ({
     tabs: parts(view, "tab").map((one) => [wordsOf(one), one.props["aria-selected"], one.props.tabIndex]),
     panels: parts(view, "tabpanel").map((one) => [wordsOf(one), one.props.hidden]),
   });
 
-  it("are Contents and bookmark; the one that is not on show keeps its panel", async () => {
-    expect(read(await tabs())).toEqual({ tabs: [["Contents", true, 0], ["bookmark", false, -1]], panels: [["the map", false], ["the list", true]] });
-    expect(read(await tabs((view) => press(parts(view, "tab")[1])))).toEqual({ tabs: [["Contents", false, -1], ["bookmark", true, 0]], panels: [["the map", true], ["the list", false]] });
+  it("are Contents, bookmark and notes; the ones that are not on show keep their panels", async () => {
+    const shown = (on: number) => ({
+      tabs: ["Contents", "bookmark", "notes"].map((name, i) => [name, i === on, i === on ? 0 : -1]),
+      panels: ["the map", "the list", "the notes"].map((words, i) => [words, i !== on]),
+    });
+    expect(read(await tabs())).toEqual(shown(0));
+    for (const on of [1, 2]) expect(read(await tabs((view) => press(parts(view, "tab")[on])))).toEqual(shown(on));
   });
 
   it("change by the arrow keys, which the page's own shortcuts then do not see; other keys are left alone", async () => {
@@ -132,8 +136,8 @@ describe("the contents pane's two tabs", () => {
     const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
     const key = (name: string) => (view: ReactNode) => (parts(view, "tablist")[0].props.onKeyDown as (e: unknown) => void)({ ...event, key: name });
     const after = async (...names: string[]) => read(await tabs(...names.map(key))).tabs.findIndex((one) => one[1]);
-    expect([await after("ArrowRight"), await after("ArrowRight", "ArrowRight"), await after("ArrowLeft"), await after("End"), await after("End", "Home")]).toEqual([1, 0, 1, 1, 0]);
-    expect(focused).toEqual(["bookmarks", "bookmarks", "contents", "bookmarks", "bookmarks", "bookmarks", "contents"].map((name) => `id-tab-${name}`));
+    expect([await after("ArrowRight"), await after("ArrowRight", "ArrowRight", "ArrowRight"), await after("ArrowLeft"), await after("End", "Home")]).toEqual([1, 0, 2, 0]);
+    expect(focused).toEqual(["bookmarks", "bookmarks", "notes", "contents", "notes", "notes", "contents"].map((name) => `id-tab-${name}`));
     expect(event.stopPropagation).toHaveBeenCalledTimes(7);
     event.stopPropagation.mockClear();
     expect([await after("j"), event.stopPropagation.mock.calls.length, focused.length]).toEqual([0, 0, 7]);

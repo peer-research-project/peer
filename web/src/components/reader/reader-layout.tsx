@@ -47,6 +47,8 @@ interface ReaderLayoutProps {
   map?: ReactNode;
   /** The reader's bookmarks, a tab beside the outline wherever that stands. */
   bookmarks?: ReactNode;
+  /** The notes taken on the paper's words, a third tab there. */
+  notesTaken?: ReactNode;
   /** The tab on show, for the tabpanel's label. */
   tab?: ReaderTab;
   /** The blocks both tabs share ("Before you read" and the answers), above the
@@ -162,7 +164,7 @@ export function ReaderLayout(p: ReaderLayoutProps) {
     <>{p.plate}{p.title}{p.decision}{p.details}{p.progress}<div id="reader-book-toolbar-slot">{p.bookHint}</div></>
   );
   const noMap = <div className="reader-outline-empty"><span>Contents</span><p>No outline available</p></div>;
-  const outline = p.bookmarks ? <ContentsTabs contents={p.map ?? noMap} bookmarks={p.bookmarks} /> : p.map;
+  const outline = p.bookmarks ? <ContentsTabs contents={p.map ?? noMap} bookmarks={p.bookmarks} notes={p.notesTaken} /> : p.map;
   const navigation = (
     <>{p.tabs}{outline}</>
   );

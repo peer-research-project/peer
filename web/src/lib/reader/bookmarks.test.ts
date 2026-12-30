@@ -17,24 +17,29 @@ vi.mock("./text-place", () => ({
 }));
 vi.mock("./book-place", () => ({ spreadStart: vi.fn() }));
 vi.mock("@/components/notes/block-marks", () => ({ domTextEnv: () => ({}) }));
-vi.mock("@/components/notes/note-tags", () => ({ highlightMarks: (id: string) => `mark-${id}` }));
+vi.mock("@/components/notes/note-tags", () => ({ highlightMarks: (id: string) => `mark-${id}`, noteMarks: (n: number) => `mark-note${n}` }));
 vi.mock("@/lib/notes/anchor-blocks", () => ({ readBlockText: (block: { words: string }) => ({ text: block.words }) }));
 vi.mock("@/components/reader/evidence-quote", () => ({ settleOnSection: vi.fn() }));
 vi.mock("./scroll-motion", () => ({ scrollBehavior: () => "smooth" }));
 
 import { settleOnSection } from "@/components/reader/evidence-quote";
 import type { Bookmark } from "@/store/bookmarks";
+import { WINDOW_MOVED } from "./book-window";
 import { spreadStart } from "./book-place";
-import { ARRIVAL_HIGHLIGHT, bookmarksOnShow, goToMark, goToPlace, readBookmark } from "./bookmarks";
+import { ARRIVAL_HIGHLIGHT, BOOK_ARRIVAL, bookmarksOnShow, goToMark, goToNoteMark, goToPlace, readBookmark } from "./bookmarks";
 
 const lit = new Map<string, unknown>();
 const rolled: { top: number; behavior: string }[] = [];
 const marks = new Map<string, Spot>();
+/** What the window was told. */
+const told: string[] = [];
+const arrivals: { type: string; detail: unknown; at: number }[] = [];
 const pages = {
   clientWidth: 1000,
   get scrollLeft() { return page.scrollLeft; },
   scrollTo: ({ left }: { left: number }) => void (page.scrollLeft = left),
   querySelector: () => ({}),
+  dispatchEvent: ({ type, detail }: CustomEvent) => void arrivals.push({ type, detail, at: page.scrollLeft }),
   getBoundingClientRect: () => ({ left: page.left, top: page.top, width: 1000 }),
 } as unknown as HTMLElement;
 const book = {
@@ -53,11 +58,11 @@ const place = (id: string) => ({ id, offset: 0, quote: "Some words." });
 beforeEach(() => {
   vi.useFakeTimers();
   for (const map of [spots, lit, marks]) map.clear();
-  rolled.length = 0;
+  rolled.length = arrivals.length = told.length = 0;
   Object.assign(page, { left: 100, top: 150, scrollLeft: 0, book: true });
   vi.mocked(settleOnSection).mockClear();
   vi.stubGlobal("getComputedStyle", () => ({ columnGap: "40px" }));
-  vi.stubGlobal("window", { innerHeight: 900, scrollBy: (by: { top: number; behavior: string }) => { rolled.push(by); page.top -= by.top; } });
+  vi.stubGlobal("window", { innerHeight: 900, dispatchEvent: (event: Event) => void told.push(event.type), scrollBy: (by: { top: number; behavior: string }) => { rolled.push(by); page.top -= by.top; } });
   vi.stubGlobal("Highlight", class { ranges: unknown[]; constructor(...ranges: unknown[]) { this.ranges = ranges; } });
   vi.stubGlobal("CSS", { highlights: lit });
 });
@@ -131,6 +136,18 @@ describe("goToPlace in one column", () => {
     expect(rolled[1]).toEqual({ top: 300, behavior: "instant" });
     spots.delete("a");
     expect(find()).toBeNull();
+    // Each of the two said so: a card that opens with the jump makes the text narrower, and the place kept is then the one gone to.
+    expect(told).toEqual([WINDOW_MOVED, WINDOW_MOVED]);
+  });
+
+  it("goes to a note at once, where a highlight is scrolled to: the note opens with it", () => {
+    page.book = false;
+    const words = { paragraphId: "a", start: 0, quote: "a claim" };
+    spots.set("a", { x: 0, y: 4000 });
+    goToNoteMark(3, words, doc);
+    page.top = 150;
+    goToMark("h1", words, doc);
+    expect(rolled).toEqual([{ top: 4070, behavior: "instant" }, { top: 4070, behavior: "smooth" }]);
   });
 });
 
@@ -150,6 +167,26 @@ describe("goToMark", () => {
     expect(page.scrollLeft).toBe(2080);
     spots.clear();
     expect(goToMark("h1", segment, doc)).toBe(false);
+  });
+
+  it("goes to a note's words in the same way, by the note's number", () => {
+    spots.set("p1", { x: 0, y: 0 });
+    marks.set("note3", { x: 1600, y: 60 }).set("note1", { x: 2700, y: 60 });
+    expect(goToNoteMark(3, segment, doc)).toBe(true);
+    expect(page.scrollLeft).toBe(1040);
+    marks.clear();
+    expect([goToNoteMark(3, segment, doc), page.scrollLeft]).toEqual([true, 0]);
+    spots.clear();
+    expect(goToNoteMark(3, segment, doc)).toBe(false);
+  });
+
+  it("tells the book which words were gone to, once it is at their spread; one column has no book to tell", () => {
+    spots.set("p1", { x: 1600, y: 60 });
+    goToNoteMark(3, segment, doc);
+    expect(arrivals).toEqual([{ type: BOOK_ARRIVAL, detail: { id: "p1" }, at: 1040 }]);
+    page.book = false;
+    goToNoteMark(3, segment, doc);
+    expect(arrivals).toHaveLength(1);
   });
 });
 

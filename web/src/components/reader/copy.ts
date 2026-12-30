@@ -194,8 +194,8 @@ export const STANDING = {
 
 /** The reader's bookmarks and highlights: the tab beside "Contents" (its name is the owner's, 2026-12-29), and the button left of Book view's arrows. */
 export const BOOKMARKS = {
-  /** Names the two tabs for a screen reader. */
-  strip: "Contents and bookmarks",
+  /** Names the three tabs for a screen reader. */
+  strip: "Contents, bookmarks and notes",
   tab: "bookmark",
   add: "Bookmark this page",
   remove: "Remove the bookmark from this page",
@@ -205,6 +205,13 @@ export const BOOKMARKS = {
   noHighlights: "None in this paper yet. Select words in the paper and press Highlight.",
   removeOne: (words: string) => `Remove the bookmark at ${words}`,
   lost: "These words are not in this version of the paper.",
+} as const;
+
+/** The owner, 2026-12-29: the "notes" tab beside "bookmark" (`note-list.tsx`). */
+export const NOTE_LIST = {
+  tab: "notes",
+  none: "None in this paper yet. Select words in the paper and press Take notes.",
+  empty: "Nothing written yet.",
 } as const;
 
 /**

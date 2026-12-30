@@ -183,7 +183,8 @@ export function citedKeys(note: Pick<Note, "blocks">): string[] {
   return out;
 }
 
-function citeReader(sources: Record<string, Source>) {
+/** How a citation reads in plain text: its authors and year. */
+export function citeReader(sources: Record<string, Source>) {
   return (key: string) => (sources[key] ? authorYear(sources[key]) : key);
 }
 

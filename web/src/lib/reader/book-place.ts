@@ -160,6 +160,8 @@ export interface BookPlaceKeeper {
   hold(pages: HTMLElement, layout: Pick<BookLayout, "step">): void;
   /** The reader pressed something on the spread: that is the place now. */
   press(pages: HTMLElement, layout: Pick<BookLayout, "step">, press: BookPress): void;
+  /** The reader was brought to these words (a bookmark, a highlight, a note): the same. */
+  arrive(pages: HTMLElement, layout: Pick<BookLayout, "step">, spot: TextSpot): void;
   /** After a scroll or a re-flow: takes the reader's own move as the new place, or puts the book back at the place it has. */
   follow(pages: HTMLElement, layout: BookLayout): void;
   /** Forgets the place: the book is closed. */
@@ -186,17 +188,20 @@ export function keepBookPlace(): BookPlaceKeeper {
   /** The window was scrolled to show what was pressed: where the book's top stood before, and where it was put. */
   let brought: { from: number; to: number } | null = null;
 
-  /** After a re-flow: what was pressed is in the window, and a window that was scrolled for the last one is put back. */
+  /** After a re-flow: a window that was scrolled for the last one is put back, and scrolled again where what was pressed is still out of it. The width can change more than
+   *  once as a card opens, and only the last look says whether the re-flow was undone. */
   const keepInWindow = (el: HTMLElement, layout: BookLayout) => {
     if (layout.step === step) return;
     step = layout.step;
-    const top = el.getBoundingClientRect().top;
     if (brought) {
-      // Unless the reader has scrolled since.
-      if (Math.abs(top - brought.to) <= SAME_PX) layout.scrollBy(top - brought.from);
+      const { from, to } = brought;
+      const now = el.getBoundingClientRect().top;
       brought = null;
-      return;
+      // Unless the reader has scrolled since.
+      if (Math.abs(now - to) > SAME_PX) return;
+      layout.scrollBy(now - from);
     }
+    const top = el.getBoundingClientRect().top;
     const kept = pressed && spotOf(pressed, el);
     if (!kept) return;
     layout.show(top + kept.y, top + kept.y + kept.height);
@@ -256,15 +261,19 @@ export function keepBookPlace(): BookPlaceKeeper {
     return spot && spreadOf(spot.x);
   };
 
+  const keep = (el: HTMLElement, layout: Pick<BookLayout, "step">, place: BookPlace) => {
+    hold(el, layout);
+    pressed = place;
+    brought = null;
+  };
+
   return {
     hold,
     press(el, layout, press) {
       const place = pressedPlace(el, press);
-      if (!place) return;
-      hold(el, layout);
-      pressed = place;
-      brought = null;
+      if (place) keep(el, layout, place);
     },
+    arrive: (el, layout, { block, character }) => keep(el, layout, placeAt(block, character)),
     follow(el, layout) {
       // A shorter book can end before the offset it was left at; the browser then moves it to its end.
       const cut = el.scrollLeft < left && el.scrollLeft >= el.scrollWidth - el.clientWidth - SAME_PX;

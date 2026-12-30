@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Ke
 import { createPortal, flushSync } from "react-dom";
 import { IconArrowRight, IconBook, IconBookmark } from "@/components/icons";
 import { keepBookPlace } from "@/lib/reader/book-place";
-import { bringIntoWindow } from "@/lib/reader/book-window";
-import { bookmarksOnShow, readBookmark } from "@/lib/reader/bookmarks";
+import { bringIntoWindow, moveWindow } from "@/lib/reader/book-window";
+import { BOOK_ARRIVAL, bookmarksOnShow, readBookmark } from "@/lib/reader/bookmarks";
+import type { TextSpot } from "@/lib/reader/text-place";
 import { useBookmarks, useBookmarksStore } from "@/store/bookmarks";
 import { useReaderPanesStore } from "@/store/reader-panes";
 import { READING_SCALE_STEPS, useReadingPrefsStore } from "@/store/reading-prefs";
@@ -107,7 +108,7 @@ export function BookReader({ children, paperId, available, showingPaper = true, 
         paged,
         shift: (on) => { flushSync(() => setShifted(on)); paged(); },
         show: (top, bottom) => { if (bookRef.current) bringIntoWindow(bookRef.current, el, top, bottom); },
-        scrollBy: (dy) => window.scrollBy({ top: dy, behavior: "instant" }),
+        scrollBy: moveWindow,
       });
     }
     update();
@@ -151,6 +152,9 @@ export function BookReader({ children, paperId, available, showingPaper = true, 
       }
     });
     el.addEventListener("load", follow, true);
+    // A bookmark, a highlight or a note was gone to: its words are the reader's place, as words that were pressed are.
+    const onArrival = (event: Event) => place.arrive(el, { step: el.clientWidth + pageGap(el) }, (event as CustomEvent<TextSpot>).detail);
+    el.addEventListener(BOOK_ARRIVAL, onArrival);
     void document.fonts.ready.then(follow);
     return () => {
       cancelAnimationFrame(frame);
@@ -164,6 +168,7 @@ export function BookReader({ children, paperId, available, showingPaper = true, 
       if (sheet) { sheet.style.visibility = "hidden"; sheet.replaceChildren(); }
       underlayRef.current?.replaceChildren();
       el.removeEventListener("load", follow, true);
+      el.removeEventListener(BOOK_ARRIVAL, onArrival);
       place.clear();
       setShifted(false);
     };
