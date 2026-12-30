@@ -67,8 +67,13 @@ export type MathRun = { kind: "text"; value: string } | { kind: "math"; value: s
 /** A paragraph as its prose and its formulas, in order. Text with no
  *  brackets comes back as one run, so the common case costs one comparison. */
 export function splitMath(text: string): MathRun[] {
-  if (!text.includes(MATH_OPEN) && !text.includes("$") && !text.includes("\\(") && !text.includes("\\[")) return [{ kind: "text", value: text }];
-  const runs: MathRun[] = [];
+  return splitMathAt(text).map(({ kind, value }) => ({ kind, value }));
+}
+
+/** The same, each run with the place in `text` where it begins (a formula's: where its mark opens). */
+export function splitMathAt(text: string): Array<MathRun & { at: number }> {
+  if (!text.includes(MATH_OPEN) && !text.includes("$") && !text.includes("\\(") && !text.includes("\\[")) return [{ kind: "text", value: text, at: 0 }];
+  const runs: Array<MathRun & { at: number }> = [];
   let at = 0;
   const delimiters = /⟦([^⟧]*)⟧|\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|(?<!\\)\$\$([^$\n]+)\$\$|(?<!\\)\$([^$\n]+)\$/g;
   for (const match of text.matchAll(delimiters)) {
@@ -77,13 +82,13 @@ export function splitMath(text: string): MathRun[] {
     // mathematical expression, and never swallow prose between prices.
     if (match[5] !== undefined && (!isDollarTex(tex) || isGluedDollarPair(text, match.index, match[0].length))) continue;
     const open = match.index;
-    if (open > at) runs.push({ kind: "text", value: text.slice(at, open) });
+    if (open > at) runs.push({ kind: "text", value: text.slice(at, open), at });
     // A display marker inside a line — a block that was never lifted out —
     // reads as nothing rather than as "#3".
-    if (!/^#\d+$/.test(tex)) runs.push({ kind: "math", value: tex });
+    if (!/^#\d+$/.test(tex)) runs.push({ kind: "math", value: tex, at: open });
     at = open + match[0].length;
   }
-  if (at < text.length) runs.push({ kind: "text", value: text.slice(at) });
+  if (at < text.length) runs.push({ kind: "text", value: text.slice(at), at });
   return runs;
 }
 

@@ -339,7 +339,8 @@ describe("POST /api/papers/[id]/explain — a paper passage is built exactly as 
     await call(fromPaper({ thread }));
     const args = provider.generateJsonText.mock.calls[0][0];
 
-    expect({ system: sha(args.systemPrompt), user: sha(args.userPrompt), maxTokens: args.maxTokens }).toEqual({ system: HEAD.reply.system, user: HEAD.reply.user, maxTokens: 560 });
+    // The prompt is the head's; the budget is 560 -> 800 since 2026-12-29 (`REPLY_MAX_TOKENS`).
+    expect({ system: sha(args.systemPrompt), user: sha(args.userPrompt), maxTokens: args.maxTokens }).toEqual({ system: HEAD.reply.system, user: HEAD.reply.user, maxTokens: 800 });
   });
 
   it("is not changed by a source that says paper", async () => {

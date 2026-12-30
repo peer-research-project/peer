@@ -67,11 +67,13 @@ export function explainRequestRange(selection: SelectionTarget): { passage: stri
   return { passage: boundedExplainPassage(selection.passage), range };
 }
 
-/** Project all callback paths without captured paragraphs or DOM nodes. The guard stays ephemeral. */
+/** Project all callback paths without captured paragraphs or DOM nodes. The guard is not carried either (the owner, 2026-12-29): it holds the
+ *  paragraph nodes of the press, and a highlight in the paragraph or the Summary tab and back replaces those, so a follow-up asked later was
+ *  refused here with no request made. The press checks it first (`start`), and the server finds the passage in the paper every time. */
 export function explainTarget(selection: SelectionTarget): SelectionTarget {
-  const { sectionIndex, paragraphIndex, passage, source, paragraphId, range, explainIdentity, explainUnavailableReason, selectionStillHolds } = selection;
+  const { sectionIndex, paragraphIndex, passage, source, paragraphId, range, explainIdentity, explainUnavailableReason } = selection;
   return { sectionIndex, paragraphIndex, passage, ...(source !== undefined ? { source } : {}), ...(paragraphId !== undefined ? { paragraphId } : {}),
-    ...(range ? { range } : {}), ...(explainIdentity ? { explainIdentity } : {}), ...(explainUnavailableReason ? { explainUnavailableReason } : {}), ...(selectionStillHolds ? { selectionStillHolds } : {}) };
+    ...(range ? { range } : {}), ...(explainIdentity ? { explainIdentity } : {}), ...(explainUnavailableReason ? { explainUnavailableReason } : {}) };
 }
 
 export function sameExplainTarget(a: SelectionTarget, b: SelectionTarget): boolean {

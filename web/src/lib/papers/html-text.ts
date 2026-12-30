@@ -532,6 +532,9 @@ function trimToBudget(sections: DraftSection[]): DraftSection[] {
  * emitted as captions of their own, three of every four on a typical page.
  * Fragments carry nothing without their parent; they are dropped. Tables keep
  * their own label so nothing downstream tries to bind them to an image.
+ *
+ * A caption can run over several lines ("Figure 3: Left: ...", then "Right: ..."), and an appendix or a chapter numbers its own figures ("Figure A1", "Figure 2.1").
+ * Read as no label, such a figure was given a count for a number, and "Figure 3" in the text named another one.
  */
 export function parseCaption(
   raw: string,
@@ -540,7 +543,7 @@ export function parseCaption(
   const text = raw.trim();
   if (!text) return null;
   if (/^\(?[a-z]\)\s/i.test(text)) return null;
-  const match = text.match(/^(fig(?:ure)?|tab(?:le)?)\.?\s*(S?\d+[a-z]?)\b[:.]?\s*(.*)$/i);
+  const match = text.match(/^(fig(?:ure)?|tab(?:le)?)\.?\s*((?:[a-z]\.?)?\d+(?:\.\d+)*[a-z]?)\b[:.]?\s*([\s\S]*)$/i);
   const kind = match && /^tab/i.test(match[1]) ? "Table" : "Figure";
   const label = match ? `${kind} ${match[2]}` : `Figure ${ordinal + 1}`;
   // LaTeXML puts the separator in the tag span AND at the start of the text

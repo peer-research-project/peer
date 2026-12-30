@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -38,6 +38,22 @@ describe("/privacy — Your questions (P2-03)", () => {
     expect(entry).not.toContain("the owner configured");
     expect(entry).toContain("inside the prompts, and nowhere else");
     expect(entry).toContain("Peer does not log them or keep them");
+  });
+
+  // The owner, 2026-12-29: an answer kept as a note is a note, held where the notes are.
+  it("says an answer saved as a note stays in this browser with the notes", () => {
+    const entry = html.slice(html.indexOf(">Your notes<"), html.indexOf(">Your bookmarks<"));
+    expect(entry).toContain("and the answers from Explain this that you save as a note are kept only in this browser. Peer never sends them to its servers");
+  });
+
+  // The owner, 2026-12-29: bookmarks. Kept by a store no sync reads, and the sign-out touches only the feed, the profile and the Jev report.
+  it("says bookmarks stay in this browser, and nothing but the reader, the button and the list reads their store", () => {
+    const entry = html.slice(html.indexOf(">Your bookmarks<"), html.indexOf(">Your standing questions<"));
+    expect(entry).toContain("is kept only in this browser. Peer never sends it to its servers");
+    const users = (readdirSync(join(process.cwd(), "src"), { recursive: true }) as string[])
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && readFileSync(join(process.cwd(), "src", file), "utf8").includes("store/bookmarks\""))
+      .map((file) => file.replace(/\\/g, "/"));
+    expect(users.sort()).toEqual(["components/reader/book-reader.tsx", "components/reader/bookmark-list.tsx", "components/store-hydrator.tsx", "lib/reader/bookmarks.ts"]);
   });
 
   it("sets it right after Your notes", () => {

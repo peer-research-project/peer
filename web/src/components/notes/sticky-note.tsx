@@ -29,6 +29,8 @@ import { isFrontCard, useFrontEscape } from "@/components/reader/front-escape";
 import { ReaderToast, useReaderToast } from "@/components/reader/reader-toast";
 import { MarginCard } from "@/components/reader/margin-card";
 import { hashTarget, summaryBlockFromHash } from "@/components/reader/use-reader-tab";
+import { holdWhileOpen } from "@/lib/reader/held-passage";
+import { endSelection } from "@/lib/reader/reading-position";
 import { stackRows, useColumn, useWindows, type FloatingWindow, type StackFrame } from "@/lib/reader/windows";
 import { readingNoteFor, stripTagText, useLostPassages, useNotesStore, withoutSticky } from "@/store/notes";
 
@@ -247,6 +249,11 @@ export function removeEmptyStickies(paperId: string): void {
   }
 }
 
+/** Writes what is typed in the sticky's open window and not yet stored. */
+export function flushSticky(headerId: string): void {
+  openWriters.get(headerId)?.flush();
+}
+
 /** Closing a sticky: an empty one is taken out of the note; its window leaves the stack. The note keeps everything else. */
 export function closeSticky(noteId: string, headerId: string): void {
   useNotesStore.getState().removeEmptySticky(noteId, headerId);
@@ -319,8 +326,14 @@ export function useTakeNote({
     (target: ExplainSelection) => {
       const paragraphText = body?.[target.sectionIndex]?.paragraphs[target.paragraphIndex];
       const made = takeStickyNote({ ...target, paragraphText }, citableFromPaper(paper), { questions, forYourQuestions }, !onCreated);
-      if (made) onCreated?.();
-      else onUnavailable?.(target.unavailableReason ?? "This selection changed. Select the text again.");
+      if (made) {
+        onCreated?.();
+        // The note's window has opened: the selection's job is done, and its words stay lit until the window closes (the owner, 2026-12-29).
+        if (!onCreated) {
+          holdWhileOpen(made.id, target);
+          endSelection();
+        }
+      } else onUnavailable?.(target.unavailableReason ?? "This selection changed. Select the text again.");
     },
     [paper, questions, forYourQuestions, body, onCreated, onUnavailable],
   );

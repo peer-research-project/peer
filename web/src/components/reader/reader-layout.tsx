@@ -4,6 +4,7 @@ import { Fragment, useRef, useSyncExternalStore, type CSSProperties, type ReactN
 import { useKeepPlace } from "@/lib/reader/keep-place";
 import "./reader-compact.css";
 import { fitZoom, READING_SCALE_STEPS, useReadingPrefsStore } from "@/store/reading-prefs";
+import { ContentsTabs } from "./contents-tabs";
 import { TABPANEL_ID, tabId } from "./reader-tabs";
 import { ReaderShell } from "./reader-shell";
 import { ReadingControls } from "./reading-controls";
@@ -44,6 +45,8 @@ interface ReaderLayoutProps {
   bookHint?: ReactNode;
   /** The paper outline, outside the tab panel in both layouts. */
   map?: ReactNode;
+  /** The reader's bookmarks, a tab beside the outline wherever that stands. */
+  bookmarks?: ReactNode;
   /** The tab on show, for the tabpanel's label. */
   tab?: ReaderTab;
   /** The blocks both tabs share ("Before you read" and the answers), above the
@@ -158,14 +161,16 @@ export function ReaderLayout(p: ReaderLayoutProps) {
   const preamble = (
     <>{p.plate}{p.title}{p.decision}{p.details}{p.progress}<div id="reader-book-toolbar-slot">{p.bookHint}</div></>
   );
+  const noMap = <div className="reader-outline-empty"><span>Contents</span><p>No outline available</p></div>;
+  const outline = p.bookmarks ? <ContentsTabs contents={p.map ?? noMap} bookmarks={p.bookmarks} /> : p.map;
   const navigation = (
-    <>{p.tabs}{p.map}</>
+    <>{p.tabs}{outline}</>
   );
   return wrap(
     <><ReaderShell
       side={p.spread}
       keepReadingPlace={false}
-      left={{ whole: <div className={ZONE_INSET}>{p.map ?? <div className="reader-outline-empty"><span>Contents</span><p>No outline available</p></div>}</div> }}
+      left={{ whole: <div className={ZONE_INSET}>{outline ?? noMap}</div> }}
       centre={
         <div key="reading-content" className={p.spread ? "reader-document" : undefined}>
           {!p.spread ? <Fragment key="preamble">{preamble}</Fragment> : <>

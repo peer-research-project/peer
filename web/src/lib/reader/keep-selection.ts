@@ -74,10 +74,10 @@ import { readPageZoom } from "@/lib/reader/margin";
 
 /**
  * A press on one of these is the control's own, not the start of a drag-select in the text: a link, a button, a field, a disclosure, a label, an editable
- * block (a chip in a note), a draggable, the roles of the same. The column is not edited and holds few of them; it is the rule, not a list of what is there.
+ * block (a chip in a note), a draggable, the roles of the same. The name of a figure in a sentence is pressed too, and is still the sentence's words. The column is not edited and holds few of them; it is the rule, not a list of what is there.
  */
 export const CONTROL_SELECTOR =
-  'a, button, input, textarea, select, summary, label, [contenteditable], [draggable="true"], [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"]';
+  'a, button, input, textarea, select, summary, label, [contenteditable], [draggable="true"], [role="button"]:not([data-figure-mention]), [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"]';
 
 /** A legend's top edge that is a whole number of pixels to within this is that number (the product of 28 and Fit's zoom carries rounding noise): its row is the legend's. */
 export const LEGEND_EDGE_EPSILON_PX = 1e-6;

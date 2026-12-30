@@ -1021,6 +1021,18 @@ body {
   color: var(--color-heading);
 }
 
+/* The words an open explain card or sticky note is about, lit as the selection was (`lib/reader/held-passage.ts`). */
+::highlight(peer-held-passage) {
+  background-color: var(--selection-bg);
+  color: var(--color-heading);
+}
+
+/* The words a bookmark leads to, lit for a moment on arrival (`lib/reader/bookmarks.ts`). */
+::highlight(peer-bookmark-arrival) {
+  background-color: var(--selection-bg);
+  color: var(--color-heading);
+}
+
 /* The document and every nested scroller use the same theme-aware treatment. */
 html, * {
   scrollbar-width: thin;

@@ -17,8 +17,9 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import "./math-reading.css";
 import type { ReadingEquation } from "@/lib/papers/reading";
-import { splitMath } from "@/lib/text/math";
+import { splitMathAt } from "@/lib/text/math";
 import { citationRanges, firstKeyword } from "./keyword-emphasis";
+import { FigureMention, type FigureMentionLink } from "./figure-mention";
 import { IconCheck, IconCopy } from "@/components/icons";
 import { equationName, fetchEquationPicture, isTextOnlyEquation, TEX_TEXT, textLayerLabel } from "./equation-picture";
 import { useAnchorPresent } from "./reading-quality";
@@ -101,29 +102,48 @@ function InlineEquation({ tex }: { tex: string }) {
   </span>;
 }
 
+/** `value` from `from` to `to`, the figures it names (`figures`, by their place in `value`) as links; of a name that is cut there, its part. */
+function named(value: string, from: number, to: number, figures: readonly FigureMentionLink[]): ReactNode {
+  const parts: ReactNode[] = [];
+  let cursor = from;
+  for (const link of figures) {
+    const start = Math.max(from, link.start);
+    const end = Math.min(to, link.end);
+    if (start >= end) continue;
+    if (start > cursor) parts.push(value.slice(cursor, start));
+    parts.push(<FigureMention key={start} target={link.figure}>{value.slice(start, end)}</FigureMention>);
+    cursor = end;
+  }
+  if (parts.length === 0) return value.slice(from, to);
+  if (cursor < to) parts.push(value.slice(cursor, to));
+  return <>{parts}</>;
+}
+
 /** A paragraph as the reader should see it: its prose, and its formulas
- *  drawn where they stand. Prose with no formula costs one comparison. */
-export function MathText({ text, keywords, citations = false }: { text: string; keywords?: readonly string[]; citations?: boolean }) {
-  const runs = splitMath(text);
+ *  drawn where they stand. Prose with no formula costs one comparison.
+ *  `figures`: the figures it names, by their place in `text` (`figure-mentions.ts`). */
+export function MathText({ text, keywords, citations = false, figures = [] }: { text: string; keywords?: readonly string[]; citations?: boolean; figures?: readonly FigureMentionLink[] }) {
+  const runs = splitMathAt(text);
   const emphasis = keywords?.length ? firstKeyword(runs, keywords) : null;
   const references = citations ? runs.map((run) => run.kind === "text" ? citationRanges(run.value) : []) : [];
-  if (!emphasis && !references.some((items) => items.length) && runs.length === 1 && runs[0].kind === "text") return <>{text}</>;
+  if (!emphasis && figures.length === 0 && !references.some((items) => items.length) && runs.length === 1 && runs[0].kind === "text") return <>{text}</>;
   return (
     <>
       {runs.map((run, i) => {
         if (run.kind === "text") {
           const highlights: Array<{ start: number; end: number; kind: "citation" | "keyword" }> = (references[i] ?? []).map((range) => ({ ...range, kind: "citation" as const }));
+          const mine = figures.map((link) => ({ ...link, start: link.start - run.at, end: link.end - run.at }));
           if (emphasis?.run === i && !highlights.some((range) => emphasis.start < range.end && emphasis.end > range.start)) {
             highlights.push({ start: emphasis.start, end: emphasis.end, kind: "keyword" });
           }
           highlights.sort((a, b) => a.start - b.start);
           let cursor = 0;
           return <span key={i}>{highlights.map((item) => {
-            const before = run.value.slice(cursor, item.start);
-            const value = run.value.slice(item.start, item.end);
+            const before = named(run.value, cursor, item.start, mine);
+            const value = named(run.value, item.start, item.end, mine);
             cursor = item.end;
             return <span key={item.start}>{before}{item.kind === "keyword" ? <strong className="reader-keyword">{value}</strong> : <span className="reader-citation">{value}</span>}</span>;
-          })}{run.value.slice(cursor)}</span>;
+          })}{named(run.value, cursor, run.value.length, mine)}</span>;
         }
         return isSubstantiveEquation(run.value) ? (
           <InlineEquation key={i} tex={run.value} />

@@ -22,9 +22,10 @@ import type { ExplainAnswer } from "@/lib/papers/explain";
 import type { PaperReading } from "@/lib/papers/reading";
 import type { PaperTerm } from "@/lib/papers/report";
 import { MAX_EXPLAIN_TURNS, type ExplainTurn } from "@/store/explain-threads";
+import type { Paper } from "@/types";
 import { ExplainBox, ExplainCard, placeCard, type AskResult, type ThreadView } from "./explain-box";
 import { columnBottomPx } from "./explain-dock";
-import { firstAnswerMessage, type ReplyResult } from "./explain-thread";
+import { firstAnswerMessage, requestReply, type ReplyResult } from "./explain-thread";
 import type { ExplainSelection } from "./paper-body";
 
 const SENTENCE = "We define the rafting ratio as the fraction of the gauge length covered by plates.";
@@ -217,6 +218,25 @@ describe("P12-12 grouped Explain session projection", () => {
     expect(run.last().card).toBeUndefined(); expect(onUnavailable).toHaveBeenCalledOnce(); expect(props.onAsk).not.toHaveBeenCalled();
     run.mounted.unmount();
   });
+  // The owner, 2026-12-29: "when I want to send a followup question, … i cannot even send the question out". A highlight in the paragraph, or the
+  // Summary tab and back, replaces the nodes the press was read from; the follow-up was then refused in the browser, with no request made.
+  it("a follow-up and Say more are sent after the paragraph the passage was pressed in has been drawn again", async () => {
+    let holds = true;
+    const fetched = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ turn: REPLY, cached: false })));
+    vi.stubGlobal("fetch", fetched);
+    const reply = (detail?: boolean): NonNullable<Props["onReply"]> => (selection, thread, message) => requestReply({ paper: { id: "p1" } as Paper, selection, sectionId: "s2", thread, message, detail });
+    const run = await scenario(base({ target: { ...grouped(), selectionStillHolds: () => holds }, onReply: reply(), onSayMore: reply(true) }), [
+      (tree) => click(tree), (tree) => { holds = false; draft(tree, "Why?"); }, (tree) => send(tree),
+    ]);
+    await wait();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetched.mock.calls[0][1]?.body as string)).toMatchObject({ passage: "pools rise", range: grouped().range, thread: [firstAnswerMessage(answer), { role: "reader", text: "Why?" }] });
+    expect(run.last().thread).toMatchObject({ failed: false, draft: "", turns: [{ role: "reader", text: "Why?" }, REPLY] });
+    run.last().thread!.onSayMore!();
+    await wait();
+    expect(fetched).toHaveBeenCalledTimes(2);
+    run.mounted.unmount();
+  });
 });
 
 describe("ExplainBox — the thread is the reader's to send (P3-02b)", () => {
@@ -391,6 +411,64 @@ describe("ExplainBox — the thread is the reader's to send (P3-02b)", () => {
     expect(run.looks.every((l) => !l.thread?.turns.some((turn) => turn.text === REPLY.text))).toBe(true);
     expect(run.last().card).toBeUndefined();
     run.mounted.unmount();
+  });
+});
+
+// The owner, 2026-12-29: on the first follow-up "Peer is thinking…" and the failure line stood below the fold of a long first answer, and a press
+// on Send left the field without the focus. No DOM here: stand-ins for the card and the field say what was scrolled and focused.
+describe("ExplainBox — after Send, on the first follow-up too", () => {
+  /** One first follow-up that ends in `result`: where the card was scrolled before the send, while the reply was pending and at the end, and whether
+   *  the field was given the focus. `later` is what the reader has done while Peer was thinking. */
+  const follow = async (result: ReplyResult, later: { activeElement?: "button" | "other"; selection?: string } = {}) => {
+    const button = {}, other = {}, body = {};
+    const card = { scrollTop: 0, scrollHeight: 900, getBoundingClientRect: () => ({ height: 400 }), contains: (node: unknown) => node === button };
+    const focus = vi.fn(), tops: number[] = [];
+    const page: Record<string, unknown> = { ...recorder(), body, activeElement: button };
+    vi.stubGlobal("document", page);
+    Object.assign(window, { getSelection: () => ({ type: later.selection ?? "Caret" }) });
+    let answered!: (value: ReplyResult) => void;
+    const run = await scenario(base({ onReply: () => new Promise<ReplyResult>((resolve) => (answered = resolve)) }), [
+      (tree) => click(tree),
+      (tree) => {
+        (look(tree).card?.props.cardRef as { current: unknown }).current = card;
+        (look(tree).card?.props.inputRef as { current: unknown }).current = { focus };
+        draft(tree, "Why?");
+      },
+      (tree) => {
+        tops.push(card.scrollTop);
+        send(tree);
+      },
+      (tree) => {
+        expect(look(tree).thread?.pending).toBe(true);
+        tops.push(card.scrollTop);
+        card.scrollTop = 0;
+        // The field and Send are disabled while a reply is on its way: the browser leaves the focus on the body, unless the reader moved it.
+        page.activeElement = later.activeElement === "button" ? button : later.activeElement === "other" ? other : body;
+        answered(result);
+      },
+    ]);
+    await wait();
+    run.mounted.unmount();
+    return { tops: [...tops, card.scrollTop], focused: focus.mock.calls.length, thread: run.last().thread };
+  };
+
+  it("brings the pending line into view, then the reply or the failure line; nothing is scrolled before the send", async () => {
+    const failed = await follow("unavailable");
+    expect(failed.thread?.failed).toBe(true);
+    expect(failed.tops).toEqual([0, 900, 900]);
+    expect((await follow(REPLY)).tops).toEqual([0, 900, 900]);
+  });
+
+  it("gives the field the focus back after a press on Send, when the reply arrives and when it fails", async () => {
+    for (const result of [REPLY, "unavailable"] as const) {
+      expect((await follow(result)).focused).toBe(1);
+      expect((await follow(result, { activeElement: "button" })).focused).toBe(1);
+    }
+  });
+
+  it("does not take the focus from a reader who has gone on: to another control, or to words selected in the paper", async () => {
+    expect((await follow(REPLY, { activeElement: "other" })).focused).toBe(0);
+    expect((await follow(REPLY, { selection: "Range" })).focused).toBe(0);
   });
 });
 

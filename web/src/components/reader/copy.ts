@@ -192,6 +192,21 @@ export const STANDING = {
   tuneHint: "Peer learns a little from the words of the questions you submit on papers. Off: it learns nothing from them.",
 } as const;
 
+/** The reader's bookmarks and highlights: the tab beside "Contents" (its name is the owner's, 2026-12-29), and the button left of Book view's arrows. */
+export const BOOKMARKS = {
+  /** Names the two tabs for a screen reader. */
+  strip: "Contents and bookmarks",
+  tab: "bookmark",
+  add: "Bookmark this page",
+  remove: "Remove the bookmark from this page",
+  bookmarks: "Bookmarks",
+  noBookmarks: "None in this paper yet. In Book view, press the bookmark button left of the arrows to keep the page you are on.",
+  highlights: "Highlights",
+  noHighlights: "None in this paper yet. Select words in the paper and press Highlight.",
+  removeOne: (words: string) => `Remove the bookmark at ${words}`,
+  lost: "These words are not in this version of the paper.",
+} as const;
+
 /**
  * P1-04 (§1f.12): the reading map under the question field. The role labels
  * are a reader's names for the section buckets; `body` (a heading Peer could
@@ -339,6 +354,18 @@ export const EXPLAIN = {
  * Peer's own words (the Summary, an answer). A selection in the paper keeps `EXPLAIN.here`; the replies of its thread keep `EXPLAIN.peer`.
  */
 export const WHY_PEER_SAYS_IT = "Why Peer says it";
+
+/** The owner, 2026-12-29: an "Explain this" answer, or the words selected in it, kept as a note on the passage (`answer-note.tsx`). */
+export const KEEP_ANSWER = {
+  /** The button: with no note on the passage yet, with one, and with one that holds the answer already. */
+  save: "Save as note",
+  add: (n: number) => `Add to Note ${n}`,
+  open: (n: number) => `Saved — open Note ${n}`,
+  /** What the page says after the press. */
+  saved: (n: number) => `Saved in Note ${n}`,
+  holds: (n: number) => `Note ${n} already has this`,
+  failed: "This passage could not take a note. Select the text again.",
+} as const;
 
 /**
  * P4-01 (blueprint §3.6 ⑥; user decision §1a.5 (b); §3d 18): "Say it plainly" — the control under a

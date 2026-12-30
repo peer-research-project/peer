@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { paragraphAtTop } from "@/lib/notes/return-to-paper";
-import { COLUMN_SELECTOR, EDGE_PX, MIN_SHIFT_PX, PLACE_LINE_PX, SETTLE_MS, atEdge, heldPlace, keepPlace, layoutKey, shiftToKeep, type KeepPlaceEnv as Env, type View } from "./keep-place";
+import { COLUMN_SELECTOR, EDGE_PX, MIN_SHIFT_PX, PLACE_LINE_PX, SETTLE_MS, atEdge, domEnv, heldPlace, keepPlace, layoutKey, shiftToKeep, type KeepPlaceEnv as Env, type View } from "./keep-place";
 import { createReflowPage, type SimParagraph } from "@/test-support/reflow-page";
 
 // P11-45 (A P11-43's note "The place is not kept when a boundary is dragged"; ruling §1h.146): the reader's place survives a re-flow.
@@ -145,6 +145,22 @@ describe("shiftToKeep — how far the page has to move", () => {
 });
 
 describe("layoutKey — what makes a re-flow", () => {
+  it("changes when a figure leaves the text or comes back to it, though the column keeps its width: another card stands in the margin already", () => {
+    let away: { id: string }[] = [];
+    vi.stubGlobal("document", { querySelectorAll: (selector: string) => (selector === "#paper-body figure[hidden]" ? away : []), querySelector: () => null, addEventListener: () => {}, documentElement: {} });
+    vi.stubGlobal("window", { getComputedStyle: () => ({ getPropertyValue: () => "1" }) });
+    const column = { getBoundingClientRect: () => ({ width: 552 }), ownerDocument: document } as unknown as Element;
+    const env = domEnv(column);
+    const whole = env.key();
+    away = [{ id: "paper-section-1-p2" }];
+    const without = env.key();
+    away = [{ id: "paper-section-3-p0" }];
+    expect(new Set([whole, without, env.key()]).size).toBe(3);
+    away = [];
+    expect(env.key()).toBe(whole);
+    vi.unstubAllGlobals();
+  });
+
   it("changes with the column's width (to a tenth of a pixel), the reading scale and Fit's zoom — and with nothing else", () => {
     const base = layoutKey(552, "1", "1");
     expect(layoutKey(552.04, "1", "1")).toBe(base);

@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// A store draws its first state in a server render; the contents pane folded away is what opens Book view there.
+const pane = vi.hoisted(() => ({ leftPinned: undefined as boolean | undefined }));
+vi.mock("@/store/reader-panes", () => ({ useReaderPanesStore: (select: (state: typeof pane) => unknown) => select(pane) }));
+
 import { BookReader, bookPageMetrics, bookSpreadOffset } from "./book-reader";
+import { BOOKMARKS } from "./copy";
 
 describe("book reading", () => {
   it("counts and clamps complete spreads, including the final partial spread", () => {
@@ -30,6 +36,15 @@ describe("book reading", () => {
     expect(desktop).toContain("Paper content");
     expect(narrow).not.toContain("Book view");
     expect(narrow).toContain("Paper content");
+  });
+
+  it("has its bookmark button right before the arrow that turns back a page, and only for a paper it can keep bookmarks of", () => {
+    const names = (html: string) => [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((match) => match[1]);
+    pane.leftPinned = false;
+    const at = names(renderToStaticMarkup(<BookReader available paperId="p1">Paper content</BookReader>));
+    expect(at[at.indexOf("Previous pages") - 1]).toBe(BOOKMARKS.add);
+    expect(names(renderToStaticMarkup(<BookReader available>Paper content</BookReader>))).not.toContain(BOOKMARKS.add);
+    pane.leftPinned = undefined;
   });
 
   it("keeps the lead figure out from under the pages, where it would stand on every spread", () => {

@@ -29,6 +29,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref, ty
 import { cn } from "@/lib/cn";
 import { MathText } from "./math";
 import { quoteHead } from "@/lib/notes/blocks";
+import { MATH_CLOSE, MATH_OPEN } from "@/lib/text/math";
 import type { FigureRef } from "@/lib/reader/figure-viewer";
 import { FIGURE_STACKED_CAPTION_SHARE, FIGURE_ZOOM_ROW_PX } from "@/lib/reader/windows";
 import type { Size } from "./figure-zoom";
@@ -161,9 +162,16 @@ export interface FigureCardViewProps {
 const stepButton =
   "inline-flex h-7 min-w-7 items-center justify-center rounded-full border border-border-strong bg-surface px-3 font-mono text-caption leading-none text-heading transition-colors hover:bg-surface-hover aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-surface";
 
+/** The caption's first words, on one line. A formula the cut would break is left out whole: half of one cannot be drawn. */
+function captionHead(caption: string): string {
+  const head = quoteHead(caption.replace(/\s+/g, " ").trim());
+  const open = head.lastIndexOf(MATH_OPEN);
+  return open > head.lastIndexOf(MATH_CLOSE) ? `${head.slice(0, open).trimEnd()}…` : head;
+}
+
 /** The 40 px header: a button over the label and the caption's head (a press brings the card forward) and the X, a 40 px accent square. */
 function FigureCardHeader({ label, caption, onClose, onRaise }: Pick<FigureCardViewProps, "label" | "caption" | "onClose" | "onRaise">) {
-  const head = caption.trim() === "" ? "" : quoteHead(caption.replace(/\s+/g, " ").trim());
+  const head = captionHead(caption);
   return (
     <div className="flex h-10 shrink-0 items-stretch">
       <button
@@ -174,7 +182,7 @@ function FigureCardHeader({ label, caption, onClose, onRaise }: Pick<FigureCardV
         className="flex min-w-0 flex-1 items-center gap-2 px-3 text-left transition-colors hover:bg-surface-hover"
       >
         <span className="eyebrow shrink-0 text-heading">{label}</span>
-        {head && <span className="min-w-0 truncate font-reading text-body-sm italic text-text-muted">{head}</span>}
+        {head && <span className="min-w-0 truncate font-reading text-body-sm italic text-text-muted">{head.includes(MATH_OPEN) ? <MathText text={head} /> : head}</span>}
       </button>
       <button
         type="button"

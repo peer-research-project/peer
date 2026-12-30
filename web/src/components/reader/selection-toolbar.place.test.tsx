@@ -1,9 +1,6 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as toolbarModule from "./selection-toolbar";
-import { SelectionToolbarView, actionsPlace, toolbarPlace } from "./selection-toolbar";
-import { MARGIN_CARD_SELECTOR, placeInMargin, type MarginRect } from "@/lib/reader/margin";
+import { MARGIN_CARD_SELECTOR, type MarginRect } from "@/lib/reader/margin";
 
 // P11-49 (round 3, Theme B readers r1 and r2; ruling §1h.149): over a card the group covers no control and as few of the card's words as it can.
 //
@@ -13,7 +10,11 @@ import { MARGIN_CARD_SELECTOR, placeInMargin, type MarginRect } from "@/lib/read
 //           candidates are just above the header, just below it (below the last of a stack) and level over the card's body where that covers no control: the smallest move
 //           from the line wins, and over the body the place that covers the fewest of the card's words.
 //   rule 3  The move is the nearest clear place the band allows: every top a place can begin at, at every left the margin allows.
-//   rule 4  Nothing else changes: the level place with no card at that height is byte for byte as it was, and so are B2's floor, a window under 1024 px and P11-38's rule 1.
+//   rule 4  Nothing else changes: the level place with no card at that height is byte for byte as it was.
+//
+// The owner, 2026-12-29: the selection's group stands beside the selected words now (`toolbarPlace`, `selection-toolbar.test.tsx`), not in the margin, and what pinned `actionsPlace`
+// here is retired with it. The rules are the highlight strip's, which still stands in the margin; a box of the size the group had (GROUP) stays beside the strip's in the scenes below,
+// as the taller of the two shapes the rules were made for.
 //
 // The new reader and the new inputs are reached through the module's namespace, so the suite type-checks against the code as it stood before the rules.
 // Every number is invented.
@@ -93,16 +94,6 @@ describe("clearOfHeaders — no control of a card is covered (P11-49 rule 1; rul
       expect(got.top).toBeGreaterThanOrEqual(MARGIN.top);
       expect(got.top + GROUP.height).toBeLessThanOrEqual(MARGIN.bottom);
     }
-  });
-
-  it("is `actionsPlace`'s too: the controls go through, the place says how it cleared them, and the pill above the selection is as it was", () => {
-    const place = (over: Record<string, unknown>) =>
-      actionsPlace({ bounds: { left: 300, top: 300, right: 520, bottom: 322 }, viewport: { width: 1440, height: 1000 }, margin: MARGIN, sizes: { margin: GROUP, above: { width: 285, height: 32 } }, ...over } as never) as
-        | (ReturnType<typeof actionsPlace> & { clear?: string })
-        | null;
-    expect(place({ controls: [goTo] })).toEqual({ mode: "margin", left: goTo.right + 4, top: 300, below: false, clear: "aside" });
-    const pill = { mode: "above", ...toolbarPlace({ bounds: { left: 300, top: 300, right: 520, bottom: 322 }, viewport: { width: 1440, height: 1000 }, size: { width: 285, height: 32 } })! };
-    expect(place({ margin: null, controls: [goTo], words: [sq(300, 280, 500, 300)] })).toEqual(pill);
   });
 });
 
@@ -335,34 +326,6 @@ describe("the place is as it was where no card is at its height (P11-49 rule 4; 
       expect(put({ ...far, top }), String(top)).toEqual({ left: LEFT, top, how: "level" });
       expect(Object.keys(put({ ...far, top })).sort()).toEqual(["how", "left", "top"]);
     }
-  });
-
-  it("is `actionsPlace`'s level place, with no key of the place added", () => {
-    const place = (bounds: Box, over: Record<string, unknown> = {}) =>
-      actionsPlace({ bounds, viewport: { width: 1440, height: 1000 }, margin: MARGIN, sizes: { margin: GROUP, above: { width: 285, height: 32 } }, ...over } as never);
-    expect(place(sq(300, 400, 520, 422), far)).toEqual({ mode: "margin", left: LEFT, top: 400, below: false });
-    expect(place(sq(300, 400, 520, 422))).toEqual({ mode: "margin", left: LEFT, top: 400, below: false });
-  });
-
-  it("keeps B2's floor: near the band's foot the group rises just enough to stand whole, with cards above it", () => {
-    const place = actionsPlace({ bounds: sq(300, 940, 520, 962), viewport: { width: 1440, height: 1000 }, margin: MARGIN, sizes: { margin: GROUP, above: { width: 285, height: 32 } }, ...far } as never)!;
-    expect(place.top).toBe(MARGIN.bottom - GROUP.height);
-    expect(place.top).toBe(placeInMargin(MARGIN, 940, GROUP.height));
-    expect(place.mode).toBe("margin");
-  });
-
-  it("says how it cleared a card on its element, `aside` included, and nothing when it stands level", () => {
-    const view = (place: Record<string, unknown>) =>
-      renderToStaticMarkup(createElement(SelectionToolbarView, { place, canExplain: true, onExplain: () => {}, onTakeNote: () => {}, onHighlight: () => {} } as never));
-    expect(view({ mode: "margin", left: 1111, top: 300, below: false, clear: "aside" })).toContain('data-header-clear="aside"');
-    expect(view({ mode: "margin", left: 1088, top: 300, below: false })).not.toContain("data-header-clear");
-  });
-
-  it("is the pill above the selection under 1024 px, whatever the page holds", () => {
-    const bounds = sq(300, 400, 520, 422);
-    const pill = { mode: "above", ...toolbarPlace({ bounds, viewport: { width: 1000, height: 800 }, size: { width: 285, height: 32 } })! };
-    const got = actionsPlace({ bounds, viewport: { width: 1000, height: 800 }, margin: null, sizes: { margin: GROUP, above: { width: 285, height: 32 } }, headers: [stickyHeader], controls: [sq(300, 380, 520, 440)], words: [sq(300, 400, 520, 422)] } as never);
-    expect(got).toEqual(pill);
   });
 });
 

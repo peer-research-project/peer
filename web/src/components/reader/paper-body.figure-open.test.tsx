@@ -185,6 +185,32 @@ describe("the open figure (D10)", () => {
   });
 });
 
+// The owner, 2026-12-29: "its original small version … should disappear and leave more room for other texts … if the enlarged picture is closed, the smaller one should reappear".
+describe("the figure a card shows beside the text", () => {
+  const card = () => useWindows.getState().open({ id: "figure", kind: "figure", title: "Figure 1" });
+  const away = (html: string) => [...html.matchAll(/<figure[^>]*>/g)].map((match) => / hidden=""/.test(match[0]));
+
+  it("is not in the text as well, and comes back when its card closes", () => {
+    expect(away(render())).toEqual([false, false, false]);
+    openFigure({ key: "Figure 1:1", src: "x", label: "Figure 1", caption: "", natural: null, origin: null });
+    card();
+    expect(away(render())).toEqual([true, false, false]);
+    // Its button is there still, for the focus to come back to.
+    expect(openerOf(render(), "Figure 1")).not.toBe("");
+    openFigure({ key: "Figure 2:2", src: "x", label: "Figure 2", caption: "", natural: null, origin: null });
+    expect(away(render())).toEqual([false, true, false]);
+    closeFigure();
+    expect(away(render())).toEqual([false, false, false]);
+  });
+
+  it("stays in the text under the overlay of a narrow window, and beside the cards of other kinds", () => {
+    openFigure({ key: "Figure 1:1", src: "x", label: "Figure 1", caption: "", natural: null, origin: null });
+    expect(away(render())).toEqual([false, false, false]);
+    useWindows.getState().open({ id: "explain-window", kind: "explain", title: "Explain" });
+    expect(away(render())).toEqual([false, false, false]);
+  });
+});
+
 describe("pressing a figure", () => {
   /** What the button's handler reads off its event: the button's box, and the picture inside it. */
   const press = (label: string, picture: { naturalWidth: number; naturalHeight: number } | null, box = { left: 300, top: 220, width: 640, height: 411 }) => {

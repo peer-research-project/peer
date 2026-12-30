@@ -36,7 +36,7 @@ function escapeProblems(source: string): string[] {
     const end = /end: \(\) => \{.*\}/.exec(call)?.[0] ?? "";
     if (!end) problems.push("`end` is no longer a function of the page's own");
     else {
-      if (!end.includes("window.getSelection()?.removeAllRanges()")) problems.push("putting the selection away no longer lets go of the document's selection");
+      if (!end.includes("endSelection()")) problems.push("putting the selection away no longer lets go of the document's selection");
       if (!end.includes("selectExplain(null)")) problems.push("putting the selection away no longer lets go of the page's hold, so the buttons would stay until the selection's own change was read");
     }
     // A hook: in the hooks, before the early return (`if (!reading) return null;`), after the explain state it reads.
@@ -72,7 +72,7 @@ describe("the page's Escape wiring (P11-40)", () => {
   });
 
   it("would notice the document's selection left standing, and the page's hold left on", () => {
-    const left = source.replace("window.getSelection()?.removeAllRanges();", "");
+    const left = source.replace("endSelection();", "");
     expect(left).not.toBe(source);
     expect(escapeProblems(left)).toEqual(["putting the selection away no longer lets go of the document's selection"]);
     const held = source.replace(/( {6})selectExplain\(null\);\n( {4}\},\n {2}\}\);)/, "$2");

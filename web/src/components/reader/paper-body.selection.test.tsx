@@ -186,6 +186,42 @@ describe("readSelection — what the page's selection is", () => {
     expect(readSelection(selection({ rects: [{ left: 5, top: 6, right: 70, bottom: 26 }] }))?.bounds).toEqual({ left: 5, top: 6, right: 70, bottom: 26 });
   });
 
+  // The owner, 2026-12-29: the selection's actions stand right next to the words, so the selection reports the lines they begin and end with, whole.
+  it("also gives its first line and its last when it has several: where the words begin and end, not the box round them", () => {
+    const read = readSelection(selection());
+    expect(read?.first).toEqual(TWO_LINES[0]);
+    expect(read?.last).toEqual(TWO_LINES[1]);
+  });
+
+  it("gives neither for words in one piece, which is `rect`", () => {
+    const read = readSelection(selection({ rects: [TWO_LINES[0]] }));
+    expect(read).not.toHaveProperty("first");
+    expect(read).not.toHaveProperty("last");
+  });
+
+  it("takes a line whole where a link or a raised character breaks it into pieces, on one line as on several", () => {
+    const before = { left: 100, top: 200, right: 160, bottom: 220 };
+    const raised = { left: 160, top: 194, right: 172, bottom: 208 };
+    const after = { left: 172, top: 200, right: 300, bottom: 220 };
+    const whole = { left: 100, top: 194, right: 300, bottom: 220 };
+    const one = readSelection(selection({ rects: [before, raised, after] }));
+    expect([one?.first, one?.last]).toEqual([whole, whole]);
+    const lower = (rect: Rect) => ({ ...rect, top: rect.top + 29, bottom: rect.bottom + 29 });
+    const two = readSelection(selection({ rects: [before, raised, after, lower(before), lower(raised)] }));
+    expect(two?.first).toEqual(whole);
+    // The last piece is the raised character alone (`rect`); the last line reaches down to the foot of the words beside it.
+    expect(two?.rect).toEqual(lower(raised));
+    expect(two?.last).toEqual({ left: 100, top: 223, right: 172, bottom: 249 });
+  });
+
+  it("does not take a line of the next page of Book view for the first line, though it stands level with it", () => {
+    const left = [{ left: 260, top: 300, right: 640, bottom: 322 }, { left: 200, top: 329, right: 640, bottom: 351 }];
+    const right = [{ left: 740, top: 271, right: 1140, bottom: 293 }, { left: 740, top: 300, right: 860, bottom: 322 }];
+    const read = readSelection(selection({ rects: [...left, ...right] }));
+    expect(read?.first).toEqual(left[0]);
+    expect(read?.last).toEqual(right[1]);
+  });
+
   it("can measure itself again, from the range it kept, after the page has scrolled", () => {
     let rects: Rect[] = [{ left: 10, top: 300, right: 90, bottom: 320 }];
     const read = readSelection(selection({ rects: () => rects }));

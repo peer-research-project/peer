@@ -5,7 +5,8 @@ export type DrawableSegment = PassageSegment & { paragraphText: string };
 /** Ephemeral Explain offsets; deliberately outside highlight segments, which are persisted. */
 export type ExplainSegment = Pick<PassageSegment, "paragraphId" | "source" | "start" | "end">;
 export type DrawableRange = { segments: DrawableSegment[]; explainSegments: ExplainSegment[]; provenance: readonly Node[]; reason?: undefined } | { segments: []; explainSegments?: undefined; provenance?: undefined; reason: string };
-const CONTROL = "button,a,input,textarea,select,summary,label,[role=button],[role=tab],[role=link],[contenteditable=true],[data-explain-skip]";
+/** The name of a figure in a sentence can be pressed, and is the sentence's words as well (`figure-mention.tsx`). */
+const CONTROL = "button,a,input,textarea,select,summary,label,[role=button]:not([data-figure-mention]),[role=tab],[role=link],[contenteditable=true],[data-explain-skip]";
 const FORMULA = ".katex,.katex-display,code";
 
 function owner(node: Text): { root: Element; paragraphId: string; source: "paper" | "summary" | "answer"; kind?: PassageSegment["kind"] } | null {

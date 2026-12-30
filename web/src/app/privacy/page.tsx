@@ -44,8 +44,14 @@ const SECTIONS = [
   {
     label: "Your notes",
     body: [
-      "Notes and drafts you write — in the notes window on a paper, or from the Saved page — are kept only in this browser. Peer never sends them to its servers, and signing in does not copy them into your account.",
+      "Notes and drafts you write — in the notes window on a paper, or from the Saved page — and the answers from Explain this that you save as a note are kept only in this browser. Peer never sends them to its servers, and signing in does not copy them into your account.",
       "Signing out leaves them in place — they were never an account's, so signing out has nothing to take back. On a shared computer, delete them before you leave. Clearing site data deletes them for good; export a note (text, Markdown, Word or PDF) to keep a copy.",
+    ],
+  },
+  {
+    label: "Your bookmarks",
+    body: [
+      "A bookmark you set in a paper — its place, the heading above it and the first words there — is kept only in this browser. Peer never sends it to its servers, and signing in does not copy it into your account. Signing out leaves it in place; remove it in the paper's bookmark tab, or clear site data to delete them all. The highlights that tab lists are part of your notes.",
     ],
   },
   {

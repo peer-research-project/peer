@@ -11,6 +11,7 @@ import { useReadingQuestionsStore } from "@/store/reading-questions";
 import { useExplainThreadsStore } from "@/store/explain-threads";
 import { usePlainRewritesStore } from "@/store/plain-rewrites";
 import { useReaderPanesStore } from "@/store/reader-panes";
+import { followOtherTabs, useBookmarksStore } from "@/store/bookmarks";
 
 // The zustand stores use `persist({ skipHydration: true })` so they do NOT
 // auto-load localStorage before React hydrates. That keeps the first client
@@ -31,6 +32,8 @@ export function StoreHydrator() {
     useExplainThreadsStore.persist.rehydrate();
     usePlainRewritesStore.persist.rehydrate();
     useReaderPanesStore.persist.rehydrate();
+    useBookmarksStore.persist.rehydrate();
+    return followOtherTabs();
   }, []);
 
   const notesStorage = useSyncExternalStore(subscribeNotesStorage, notesStorageSnapshot, notesStorageServerSnapshot);

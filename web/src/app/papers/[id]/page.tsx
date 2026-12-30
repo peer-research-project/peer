@@ -34,6 +34,7 @@ import { BackToFeedLink } from "@/components/navigation/back-to-feed-link";
 import { hasImmediateFeedHistoryEntry } from "@/lib/navigation/feed-history";
 import { NONE } from "@/lib/navigation/card-focus";
 import { paperNav } from "@/lib/reader/paper-nav";
+import { endSelection } from "@/lib/reader/reading-position";
 import { registerReaderActions, selectionActions, type ReaderActions } from "@/lib/reader/reader-keys";
 import { recommendationLine } from "@/lib/reader/recommendation";
 import { scrollBehavior } from "@/lib/reader/scroll-motion";
@@ -107,6 +108,7 @@ import {
 import { THUMB_BAR_PX, THUMB_BAR_QUERY } from "@/components/shell/thumb-bar";
 import { PAGE_CLASS, SPREAD_GRID } from "@/components/reader/spread";
 import { BookReader } from "@/components/reader/book-reader";
+import { BookmarkList } from "@/components/reader/bookmark-list";
 import { OriginalPages } from "@/components/reader/original-pages";
 import { sentencesWhileWaiting, useReading } from "@/components/reader/use-reading";
 import { useParagraphGuide } from "@/components/reader/use-paragraph-guide";
@@ -130,6 +132,7 @@ import { SelectionToolbar, selectionCanExplain } from "@/components/reader/selec
 import { StickyNotes, useTakeNote } from "@/components/notes/sticky-note";
 import { canHighlight, useHighlight } from "@/components/notes/highlight";
 import { useHighlightStrip } from "@/components/notes/highlight-strip";
+import { useKeepAnswer } from "@/components/notes/answer-note";
 import { HighlightStripHost } from "@/components/notes/highlight-strip-host";
 import { useSummaryHost } from "@/components/notes/note-tags";
 import { FigureHost } from "@/components/reader/figure-host";
@@ -992,6 +995,8 @@ function Reader({
   // model, so the toolbar offers it whether or not the page can explain (`canHighlight` below is its own gate, never `canExplain`'s: a paragraph, a heading or a caption of the
   // paper's body, and, since P11-28, a Summary block or an answer).
   const highlight = useHighlight({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onUnavailable: (reason) => showToast(reason) });
+  // The owner, 2026-12-29: an "Explain this" answer, or words of one, kept as a note on the passage it explains.
+  const keepAnswer = useKeepAnswer({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, say: (text) => showToast(text) });
   // The tags the passages carry: the sticky notes in the paper's own note, by paragraph.
   const readingNote = useNotesStore((state) => readingNoteFor(state.notes, paper.id));
   const noteAnchors = useMemo(() => anchorMap(readingNote, paper.id), [readingNote, paper.id]);
@@ -1326,7 +1331,7 @@ function Reader({
   useSelectionEscape({
     standing: () => explainTarget !== null,
     end: () => {
-      window.getSelection()?.removeAllRanges();
+      endSelection();
       selectExplain(null);
     },
   });
@@ -1593,6 +1598,7 @@ function Reader({
         // stands directly under the strip and floats with it, under both tabs; it is the paper's one contents
         // list (R5). A row clicked under "Summary" brings the body in first (`reveal`).
         map={hasBody && reviewedMap ? <ReadingMapView key={`map:${paper.id}`} map={reviewedMap} route={route} absence={absence} gists={paragraphGists} reveal={reveal} source={reading.provenance.sourceLabel} references={reading.references} /> : undefined}
+        bookmarks={hasBody ? <BookmarkList key={`bookmarks:${paper.id}`} paperId={paper.id} reveal={reveal} /> : undefined}
         // The blocks both tabs share (Q6): the question field (P1-03, §1f.10 — only where Peer has
         // the paper's text; without it there is nothing to point a question at, and the Decision
         // block already says why; one field per paper) and the answers. ONE element each, built here
@@ -1632,7 +1638,7 @@ function Reader({
             />
           </div>
         )}
-        additions={<BookReader available={hasBody} showingPaper={digestion} onEnter={enterBookView}>
+        additions={<BookReader paperId={paper.id} available={hasBody} showingPaper={digestion} onEnter={enterBookView}>
           {digestion ? (
           <>
             {/* P7-14 (R10): Paper digestion — the paper: everything the extractor read. Its map
@@ -1808,7 +1814,7 @@ function Reader({
     <SectionLinks headings={bodyHeadings}>
       {/* P11-14 (B P11-02 D3): a throw in the box leaves the paper and everything else on the page as they are, and shows one quiet line in its place. */}
       <ExplainBoundary key={paper.id}>
-        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} />
+        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} notes={{ paperId: paper.id, save: keepAnswer }} />
       </ExplainBoundary>
     </SectionLinks>
     {/* P10-09a (review 7.1, 8.4; ruling §1h.78): the pill above a selection with "Explain this" and "Take notes", and
