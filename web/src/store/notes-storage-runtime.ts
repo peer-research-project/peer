@@ -15,6 +15,11 @@ export function downloadUnsavedDrafts() {
   const a = document.createElement("a"); a.href = url; a.download = "peer-unsaved-drafts.json"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+/** Set while the notes sync runs: it reads another tab's write in by itself, so nobody is asked to refresh the page. */
+let follower: (() => void) | null = null;
+export function followOtherNoteTabs(follow: (() => void) | null) { follower = follow; }
+/** Another tab's write is in this one now (or could not be, and the reader is told as before). */
+export function markOtherTabRead(read: boolean) { publish({ remoteChange: !read }); }
 function publish(patch: Partial<NotesStorageView>) {
   if (view.status === "error" && drafts.size && patch.status && patch.status !== "error") patch = { ...patch, status: "error" };
   view = { ...view, ...patch };
@@ -45,7 +50,9 @@ export function getNotesJournal(migrate: (state: unknown, version: number) => un
         if (event.key === "peer-notes") {
           try { journal?.observeLegacy(event.newValue); } catch { publish({ status: "error" }); }
         } else if (event.key?.startsWith("peer-notes:wal:v1:")) {
-          publish({ remoteChange: true });
+          // The other tab takes its recovery record away once the note is stored: only then is there something to read.
+          if (!follower) publish({ remoteChange: true });
+          else if (event.newValue === null) follower();
         }
       });
     }

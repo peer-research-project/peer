@@ -28,10 +28,12 @@ describe("paper page - a key saved, the reader signed out", () => {
 
   const details = source.slice(source.indexOf('<DecisionBlock\n            part="details"'), source.indexOf('<DecisionBlock part="progress"'));
 
-  it("hands it to the details' link, beside showAddKey, and to nothing else", () => {
+  it("hands it to the details' link, beside showAddKey, to the Explain card, and to nothing else", () => {
     expect(details).toContain("showAddKey={showAddKey}");
     expect(details).toContain("keyNeedsSignIn={signInForKey}");
-    expect(source.split("keyNeedsSignIn={signInForKey}")).toHaveLength(2);
+    // The Explain card says what a reader with no model is missing (the owner, 2026-12-29).
+    expect(source).toMatch(/<ExplainBox [^>]*keyNeedsSignIn=\{signInForKey\} signInReturnTo=\{paperReturnPath\(paper\.id\)\}/);
+    expect(source.split("keyNeedsSignIn={signInForKey}")).toHaveLength(3);
   });
 
   it("the link follows the sentence: drawn only when the sentence names a key or a sign-in, from the same inputs", () => {

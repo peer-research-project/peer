@@ -41,6 +41,7 @@ import { rememberPlace } from "@/lib/notes/return-to-paper";
 import { useMarginRect } from "@/lib/reader/margin";
 import { NOTES_WINDOW_ID, STACK_Z_BASE, stackRows, useColumn, useWindows } from "@/lib/reader/windows";
 import { mergeText, readingNoteFor, useNotesStore } from "@/store/notes";
+import { NOTES_PLACE_LINE, useNotesPlace, type NotesPlace } from "@/store/notes-place";
 import { NoteEditor } from "./note-editor";
 
 export type ExportKind = "copy" | "txt" | "md" | "doc" | "pdf";
@@ -100,6 +101,7 @@ export function NotesWindowView({
   pageHref,
   onOpenPage,
   narrow = false,
+  place = "device",
   children,
 }: {
   top: number;
@@ -125,6 +127,8 @@ export function NotesWindowView({
   onOpenPage?: (event: MouseEvent<HTMLAnchorElement>) => void;
   /** P11-25: the card is too narrow for "Open as page" to say its words (`pageLabelFits`): the link is an icon. It is an icon too while an export notice stands beside it. */
   narrow?: boolean;
+  /** Where this note is kept, said in its last line. */
+  place?: NotesPlace;
   children?: ReactNode;
 }) {
   const iconOnly = narrow || notice !== null;
@@ -237,7 +241,7 @@ export function NotesWindowView({
         {children}
       </div>
       <p hidden={!front} className="annotation shrink-0 border-t border-border bg-surface px-4 py-2 text-text-faint">
-        Kept in this browser
+        {NOTES_PLACE_LINE[place]}
       </p>
     </MarginCard>
   );
@@ -370,6 +374,7 @@ export function NotesWindow({ paper, onClose }: { paper: Paper; onClose: () => v
   const raise = useWindows((s) => s.raise);
   const doc = useRef<Doc | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const place = useNotesPlace((s) => s.place);
   const [notice, setNotice] = useState<string | null>(null);
   // The editor keeps its own copy while it is open; a sticky note written into the same note from outside (P10-09a)
   // changes the stored blocks under it, so the editor is started afresh when they change (`rev`). P10-09c: when it holds
@@ -457,6 +462,7 @@ export function NotesWindow({ paper, onClose }: { paper: Paper; onClose: () => v
       onRaise={() => raise(NOTES_WINDOW_ID)}
       pageHref={`/notes/${note.id}`}
       narrow={!pageLabelFits(margin ? margin.width : 360)}
+      place={place}
       onOpenPage={(event) => openAsPage({ paperId: paper.id, noteId: note.id }, event, { remember: rememberPlace, close: onClose })}
     >
       <NoteEditor

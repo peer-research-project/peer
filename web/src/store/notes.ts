@@ -1,10 +1,11 @@
 // The reader's notes, kept in this browser.
 //
 // Local-first, the way Obsidian keeps a vault: a note is written, saved and
-// read on this device, and leaves it only when the reader exports it. Nothing
-// here is sent to Peer's server — which is also why signing out does not
-// clear it: an account never brought these here, so the sign-out reset
-// (lib/feed/session-step.ts) has no claim on them. /privacy says so.
+// read on this device, at once and offline. For a signed-in reader
+// <NotesSync /> keeps this copy and the account's together (lib/notes/sync.ts),
+// so every device has every note; it also takes the account's notes out of this
+// browser at sign-out. Signed out, nothing here is sent anywhere, and notes no
+// account has met stay through a sign-out. /privacy says all of it.
 //
 // Rehydrated after mount by <StoreHydrator/>, like the other stores, so the
 // first client render matches the server's.
@@ -498,7 +499,7 @@ export const useLostPassages = create<{ lost: Record<string, true>; setLost: (id
  * The owner (2026-10-14): every reading note made before P10-09e is deleted when Peer opens. Such a note is tied to a paper
  * (`paperId`) and opens with the old template's paper card — `readingNote` then wrote a `paper` block first; since P10-09e it
  * writes the title line (`h1`). A note tied to no paper (the reader's own writing) stays, and so does a reading note in the new
- * shape, even with a paper block the reader added further down. The notes live only in this browser, so this cannot be undone.
+ * shape, even with a paper block the reader added further down. This cannot be undone.
  */
 export function isOldReadingNote(note: Note | undefined): boolean {
   return Boolean(note && note.paperId && note.blocks?.[0]?.type === "paper");

@@ -611,8 +611,8 @@ describe("ExplainBox — openRef: e opens the box as the button does (P3-02b)", 
     run.mounted.unmount();
   });
 
-  it("does nothing with no term and no key, or with no selection", async () => {
-    for (const over of [{ canAsk: false, terms: [] as PaperTerm[] }, { target: null }]) {
+  it("does nothing with no selection, with a key or without", async () => {
+    for (const over of [{ canAsk: false, target: null }, { target: null }]) {
       const openRef: NonNullable<Props["openRef"]> = { current: null };
       const props = base({ openRef, cached: undefined, ...over });
       const run = await scenario(props, [() => openRef.current?.()]);

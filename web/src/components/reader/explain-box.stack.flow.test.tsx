@@ -483,12 +483,11 @@ describe("ExplainBox — a caption or a heading is explained as a paragraph is (
       captioned.mounted.unmount();
     });
 
-    it(`Tier 0 is as it was: with no key and no term of the paper's inside a ${block} selection there is nothing to open and nothing is asked; with a defined term the paper's own definition opens`, async () => {
+    it(`with no key a ${block} selection opens the card and asks nothing, with a term of the paper's inside it or not (re-aimed, the owner, 2026-12-29)`, async () => {
       const onAsk = vi.fn(async (): Promise<AskResult> => ANSWER);
       const none = await scenario(base(as(block), { canAsk: false, onAsk }), [() => open()]);
       await wait();
-      expect(cardOf(none.last())).toBeUndefined();
-      expect(explainRegistered()).toBeUndefined();
+      expect(cardOf(none.last())).toBeDefined();
       none.mounted.unmount();
 
       const term = { term: "rafting ratio", definition: "We define the rafting ratio.", evidence: "We define the rafting ratio.", evidenceWhere: "2 Methods", sectionId: "s2", page: 2 };

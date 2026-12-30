@@ -336,6 +336,9 @@ export const EXPLAIN = {
   loading: "Peer is reading this passage…",
   unavailable: "Peer could not explain this just now.",
   notInPaper: "Select text from the paper itself.",
+  /** Nothing here can write the explanation: this browser holds no AI key (the link beside it reads "Add a key"), or it holds one and the reader is signed out ("Sign in"). */
+  needsKey: "Peer explains with your own AI key, and this browser has none. A key stays in the browser where you added it, so each device needs its own.",
+  needsSignIn: "Your AI key works once you are signed in.",
   close: "Close",
   /** P3-02b: the thread under the first answer. The reader's messages and
    *  Peer's replies each sit under one of these two label-face lines. */

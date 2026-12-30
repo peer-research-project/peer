@@ -265,7 +265,7 @@ describe("ExplainBox — it opens from the page's explain action only (P10-08, r
     run.mounted.unmount();
   });
 
-  it("with no key it opens the paper's own definition for a defined term, and has nothing to open for any other words", async () => {
+  it("with no key it opens on any words, one word or many, asks nothing, and shows the paper's own definition where there is one (re-aimed, the owner, 2026-12-29)", async () => {
     const defined = { ...first, passage: "The rafting ratio rose." };
     const some = await scenario(base({ canAsk: false, terms: [term], target: defined }), [() => open()]);
     await wait();
@@ -274,11 +274,17 @@ describe("ExplainBox — it opens from the page's explain action only (P10-08, r
     some.mounted.unmount();
 
     stubRoot();
-    const none = await scenario(base({ canAsk: false, terms: [term], target: second }), [() => open()]);
-    await wait();
-    expect(none.last().card).toBeUndefined();
+    const onAsk = vi.fn(async (): Promise<AskResult> => "unavailable");
+    for (const passage of ["cast", second.passage]) {
+      const plain = await scenario(base({ onAsk, canAsk: false, terms: [term], target: { ...second, passage } }), [() => open()]);
+      await wait();
+      expect(plain.last().passage, passage).toBe(passage);
+      expect(plain.last().term, passage).toBeNull();
+      expect(plain.last().status, passage).toBe("none");
+      plain.mounted.unmount();
+    }
+    expect(onAsk).not.toHaveBeenCalled();
     expect(setProperty).not.toHaveBeenCalled();
-    none.mounted.unmount();
   });
 
   it("the card (640 to 1023 px) and the sheet (under 640 px) open the same way and reserve nothing", async () => {

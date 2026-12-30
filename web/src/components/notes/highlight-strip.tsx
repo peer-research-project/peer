@@ -1,14 +1,14 @@
 "use client";
 
 // P11-07 (owner item 8; B P11-04 §5; ruling §1h.112 D3, D4): the highlight's colour strip. After a highlight is made, and by a
-// click on its mark, one small strip stands in the right margin, level with the mark's first line: the six colours (a radio group,
-// each named, the current one ringed, a 24-px hit area each) and a button that removes the highlight. It is not a window and not a
-// card. It goes on Escape, on a press anywhere else, and when the next selection is made — never on a timer.
+// click on its mark, one small strip stands beside the marked words: the six colours (a radio group, each named, the current one
+// ringed, a 24-px hit area each) and a button that removes the highlight — for bold and circled words, that button alone. Where it
+// stands is its host's (`highlight-strip-host.tsx`). It is not a window and not a card. It goes on Escape, on a press anywhere else, and when the next selection is made — never on a timer.
 //
 // Three parts: `HighlightSwatches` (the six colours alone — the notes window's row reuses it for its colour button),
 // `HighlightStripView` (the strip's markup, no state) and `HighlightStrip` (connected: it reads the highlight's colour from the
-// paper's note and listens for what closes it). `useHighlightStrip` says which highlight the strip is for and how high it stands;
-// the margin mounts `<HighlightStrip>` while it names one. The strip and the marks are drawn from the store, so a colour chosen
+// paper's note and listens for what closes it). `useHighlightStrip` says which highlight the strip is for; the host mounts
+// `<HighlightStrip>` while it names one. The strip and the marks are drawn from the store, so a colour chosen
 // here repaints the paper and the notes row in the same render.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -22,12 +22,6 @@ import { useNotesStore } from "@/store/notes";
 export const SWATCH_HIT_PX = 24;
 /** The painted square inside it. */
 export const SWATCH_PX = 16;
-/** The room kept between the strip and the window's edge. */
-export const STRIP_EDGE_PX = 8;
-/** The strip's own width at the narrowest: its six colours and their padding; narrower than that it would overflow, not wrap. */
-export const STRIP_MIN_WIDTH_PX = SWATCH_HIT_PX * HIGHLIGHT_COLOURS.length + 8;
-/** Room kept under the strip's top for its two rows (it wraps to two when the margin is narrow). */
-const STRIP_RESERVE_PX = 2 * SWATCH_HIT_PX + 16;
 
 // ── Which highlight the strip is for ──────────────────────────────────────
 
@@ -135,18 +129,6 @@ export function HighlightSwatches({
 export interface StripPlace {
   left: number;
   top: number;
-  /** The widest the strip may be; its content wraps to a second row rather than pass it. */
-  maxWidth: number;
-}
-
-/** Where the strip stands: at the mark's top, kept inside the window; as wide as the margin, but never narrower than its six colours. Pure. */
-export function stripPlace(input: { top: number; left: number; width: number; viewportHeight: number }): StripPlace {
-  const lowest = Math.max(STRIP_EDGE_PX, input.viewportHeight - STRIP_RESERVE_PX - STRIP_EDGE_PX);
-  return {
-    left: input.left,
-    top: Math.min(Math.max(input.top, STRIP_EDGE_PX), lowest),
-    maxWidth: Math.max(STRIP_MIN_WIDTH_PX, input.width),
-  };
 }
 
 export function HighlightStripView({
@@ -173,8 +155,8 @@ export function HighlightStripView({
       aria-label="Highlight"
       data-highlight-strip=""
       data-highlight-id={blockId}
-      style={{ left: place.left, top: place.top, maxWidth: place.maxWidth, width: "max-content" }}
-      className="fixed z-[70] flex flex-wrap items-center gap-x-1 border border-border-strong bg-surface p-1 font-mono text-caption shadow-card-hover"
+      style={{ left: place.left, top: place.top, width: "max-content" }}
+      className="fixed z-[70] flex items-center gap-x-1 border border-border-strong bg-surface p-1 font-mono text-caption shadow-card-hover"
     >
       {mark ? <span className="px-2 font-sans text-heading">{mark === "bold" ? "Bold" : "Circle"}</span> : <HighlightSwatches value={colour} onPick={onPick} />}
       <button
@@ -261,11 +243,7 @@ function useHighlightColour(noteId: string, blockId: string): HighlightColourId 
   return useSyncExternalStore(useNotesStore.subscribe, read, read);
 }
 
-/**
- * The strip for one highlight, in the margin: `top` is the mark's first line in the window's pixels, `left` and `width` the margin's
- * (it wraps to two rows when `width` is narrow). Mounted by the margin while `useHighlightStrip` names a highlight. It hides itself
- * when its highlight is gone (removed from the notes window, say).
- */
+/** How the highlight is drawn, when it is not a colour: bold or circled words. */
 function useHighlightMark(noteId: string, blockId: string): "bold" | "circle" | undefined {
   const read = () => {
     const mark = readHighlight(useNotesStore.getState().notes[noteId]?.blocks.find((b) => b.id === blockId))?.mark;
@@ -274,19 +252,10 @@ function useHighlightMark(noteId: string, blockId: string): "bold" | "circle" | 
   return useSyncExternalStore(useNotesStore.subscribe, read, read);
 }
 
-export function HighlightStrip({
-  noteId,
-  blockId,
-  top,
-  left,
-  width,
-}: {
-  noteId: string;
-  blockId: string;
-  top: number;
-  left: number;
-  width: number;
-}) {
+/**
+ * The strip for one highlight, at the place its host found for it. It hides itself when its highlight is gone (removed from the notes window, say).
+ */
+export function HighlightStrip({ noteId, blockId, place }: { noteId: string; blockId: string; place: StripPlace }) {
   const colour = useHighlightColour(noteId, blockId);
   const mark = useHighlightMark(noteId, blockId);
   const el = useRef<HTMLDivElement | null>(null);
@@ -296,13 +265,12 @@ export function HighlightStrip({
     if (colour === null) hide();
   }, [colour, hide]);
   if (colour === null) return null;
-  const viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight;
   return (
     <HighlightStripView
       colour={colour}
       mark={mark}
       blockId={blockId}
-      place={stripPlace({ top, left, width, viewportHeight })}
+      place={place}
       onPick={(next) => pickHighlightColour(noteId, blockId, next)}
       onRemove={() => removeStripHighlight(noteId, blockId)}
       innerRef={(node) => {

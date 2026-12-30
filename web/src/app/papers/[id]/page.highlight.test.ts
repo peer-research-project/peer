@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // like `page.figure.test.ts` and `page.sticky.test.ts` — this reads the source and holds each join to its shape, and runs the checker on mutated copies
 // so it proves it would notice what it guards.
 //
-//   rule 1  the page's `useHighlight` is the toolbar's `onHighlight` (offered for the paper's body only, never gated by `canExplain`: no key is needed),
+//   rule 1  the page's `useHighlight` is the toolbar's `onHighlight` (offered for the paper's body only, never gated by the key: none is needed),
 //           and the `h` key's and the phone's Highlight cell's action;
 //   rule 2  `HighlightStripHost` once, keyed by the paper, outside the zoom container and the section links, beside the figure host; a click on a
 //           mark raises the strip at the mark's first line;
@@ -48,9 +48,8 @@ function rule1Problems(source: string): string[] {
   if (!bar.includes("canHighlight={canHighlight(explainTarget)}")) problems.push("the toolbar is not told whether the selection can be highlighted (`canHighlight`'s gate: the paper's body, a Summary block, an answer)");
   // Tier 0: Highlight is not a model's act. It is never gated by the explain check.
   const gate = between(bar, "canHighlight={", "}");
-  if (/canExplain|canAsk|explainCanAsk|selectionCanExplain|profile|key/i.test(gate)) problems.push("Highlight is gated by the page's ability to explain: it needs no key");
+  if (/canAsk|profile|key/i.test(gate)) problems.push("Highlight is gated by the page's ability to explain: it needs no key");
   // Explain and take-notes stay as they were.
-  if (!bar.includes("canExplain={selectionCanExplain({ canAsk: explainCanAsk, terms, passage: explainTarget?.unavailableReason ? null : explainTarget?.passage ?? null })}")) problems.push("the toolbar's explain gate moved");
   if (!bar.includes("onTakeNote={takeNote}")) problems.push("the toolbar's take-note action moved");
   // `h` and the phone's Highlight cell call the registered action.
   if (!p.includes(KEYS)) problems.push("the h key (and the phone's Highlight cell) is not registered with the page's highlight action");
@@ -70,7 +69,7 @@ describe("rule 1 — Highlight on the page", () => {
       ["not handed to the toolbar", () => rule1Problems(page.replace(" onHighlight={highlight}", ""))],
       ["not told whether", () => rule1Problems(page.replace(" canHighlight={canHighlight(explainTarget)}", ""))],
       ["gated by the key", () => rule1Problems(page.replace("canHighlight={canHighlight(explainTarget)}", "canHighlight={explainCanAsk && canHighlight(explainTarget)}"))],
-      ["gated by explain", () => rule1Problems(page.replace("canHighlight={canHighlight(explainTarget)}", "canHighlight={selectionCanExplain({ canAsk: explainCanAsk, terms, passage: null }) && canHighlight(explainTarget)}"))],
+      ["gated by explain", () => rule1Problems(page.replace("canHighlight={canHighlight(explainTarget)}", "canHighlight={explainCanAsk && canHighlight(explainTarget)}"))],
       ["no key h", () => rule1Problems(page.replace(KEYS, "...(hasBody ? selectionActions(() => explainTarget, { note: takeNote }) : {}),"))],
     ];
     for (const [name, run] of cases) expect(run().length, name).toBeGreaterThan(0);

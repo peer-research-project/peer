@@ -16,6 +16,8 @@ import { UndoToast } from "@/components/undo-toast";
 import { KeyboardLayer } from "@/components/keyboard";
 import { ProfileSync } from "@/components/profile-sync";
 import { FeedSync } from "@/components/feed-sync";
+import { NotesSync } from "@/components/notes-sync";
+import { UploadNotice } from "@/components/briefing/upload-notice";
 import { ThemeSync } from "@/components/theme-sync";
 import { TabIconSync } from "@/components/tab-icon-sync";
 import { FirstRunGate } from "@/components/first-run";
@@ -153,6 +155,8 @@ export default function RootLayout({
         <TabIconSync />
         <ProfileSync />
         <FeedSync />
+        <NotesSync />
+        <UploadNotice />
         <FirstRunGate />
               {/* Page counts only — how many people arrived and where they
             landed. It records the page, never who was on it. */}

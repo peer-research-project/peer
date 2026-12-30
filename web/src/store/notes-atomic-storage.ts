@@ -223,5 +223,57 @@ export function createAtomicNotesStorage(options: {
     },
     removeItem(): void { throw new Error("Clear individual notes instead"); },
     settled(): Promise<void> { return queue; },
+    /**
+     * Read the stored notes again — another tab, or this one's sync, wrote — and hand them to `adopt` in the same turn
+     * this tab's own baseline moves to them, so no write can fall between the two. Answers the ids stored as deleted.
+     * Null, with nothing adopted, while a write of this tab's is not on disk: memory is the newer copy then.
+     */
+    async refresh(adopt: (notes: Notes) => void): Promise<string[] | null> {
+      for (let tries = 0; tries < 20; tries++) {
+        await queue.catch(() => {});
+        if (!ready || failedKeys.size > 0) return null;
+        const at = seq;
+        const db = await open();
+        const tx = db.transaction("notes", "readonly"); const done = finished(tx);
+        const records = await request(tx.objectStore("notes").getAll()) as RecordEntry[]; await done;
+        if (seq !== at || pendingWrites > 0) continue;
+        const notes: Notes = {}; const deleted: string[] = [];
+        revisions = {};
+        for (const r of records) { revisions[r.id] = r.revision; if (r.value) notes[r.id] = r.value; else deleted.push(r.id); }
+        baseline = notes; pending = {};
+        adopt(notes);
+        return deleted;
+      }
+      return null;
+    },
+    /**
+     * Take notes out of this browser without a trace: an account's copy, when its session here ends. Not a delete. The
+     * snapshots kept from before notes were stored one by one hold the same words, so they go too.
+     */
+    async forget(ids: readonly string[]): Promise<void> {
+      await queue.catch(() => {});
+      const db = await open();
+      const tx = db.transaction(["notes", "meta"], "readwrite"); const done = finished(tx);
+      for (const id of ids) tx.objectStore("notes").delete(id);
+      for (const key of ["legacy-original", "legacy-current"]) tx.objectStore("meta").delete(key);
+      await done;
+      storage.removeItem("peer-notes");
+    },
+    /** The sync's own records (`lib/notes/sync-device.ts`), beside the notes so both live and die together. */
+    async readMeta(prefix: string): Promise<Record<string, unknown>> {
+      const db = await open();
+      const tx = db.transaction("meta", "readonly"); const done = finished(tx);
+      const all = await request(tx.objectStore("meta").getAll()) as Meta[]; await done;
+      return Object.fromEntries(all.filter((m) => m.key.startsWith(prefix)).map((m) => [m.key.slice(prefix.length), m.value]));
+    },
+    /** `undefined` removes the record. */
+    async writeMeta(entries: Record<string, unknown>): Promise<void> {
+      const db = await open();
+      const tx = db.transaction("meta", "readwrite"); const done = finished(tx);
+      for (const [key, value] of Object.entries(entries)) {
+        if (value === undefined) tx.objectStore("meta").delete(key); else tx.objectStore("meta").put({ key, value } satisfies Meta);
+      }
+      await done;
+    },
   };
 }

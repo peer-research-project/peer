@@ -17,8 +17,9 @@
 //   - its header: a large highlighted X at the top-left (Close; the accent colour, 32 px or more, keyboard-focusable), the title
 //     beside it, and the passage's opening words quoted from the paper with their section — the paper's words go through
 //     `EvidenceQuote`, always (§1f.17);
-//   - when the paper itself defines a term inside the passage (Tier 0, P3-01's list), that sentence as a quote. With no key this is
-//     the whole window, and with no key and no paper definition there is nothing to open (a locked block is not shown);
+//   - when the paper itself defines a term inside the passage (Tier 0, P3-01's list), that sentence as a quote;
+//   - with no model to ask, what is missing, with its link: a key in this browser, or a sign-in (`NeedsModel`; the owner, 2026-12-29: the
+//     control stands for every selection. It used to stand, without a key, only over a term the paper defines, and to say nothing);
 //   - with a key, the model's two parts: "What it means" (Peer's words, labelled) and "Why it is here" — Peer's prose, then the
 //     paper's own sentence as a quote, or, when that sentence could not be verified, the prose labelled as Peer's own reading and no quote;
 //   - P4-00c (§1h.11 (a)): when the passage holds two or more terms or quantities, the small term table under both parts — the reply's
@@ -86,8 +87,11 @@
 // passage's opening words with an ellipsis (`previewOf`), as for any passage over 80 characters, so it shows the same words clipped or not. The kept answer, the thread and the
 // window's key stay the whole passage's: only the request is clipped. A reply's request carries the whole passage and the route clips it to the same words.
 
+import Link from "next/link";
+import type { Route } from "next";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { hasUserLlmOverride } from "@/lib/feed/ai-tier";
+import { ADD_KEY_HREF, signInHref } from "@/lib/navigation/add-key-destination";
 import { setExplainOffer } from "@/lib/reader/explain-offer";
 import { explainRequestRange, explainTarget, sameExplainTarget } from "@/lib/reader/explain-range";
 import { holdPassage } from "@/lib/reader/held-passage";
@@ -100,7 +104,7 @@ import type { PaperReading } from "@/lib/papers/reading";
 import type { PaperTerm } from "@/lib/papers/report";
 import { MAX_EXPLAIN_MESSAGE_CHARS, threadFull, type ExplainTurn } from "@/store/explain-threads";
 import type { Paper, UserProfile } from "@/types";
-import { EXPLAIN, MAP, PEERS_READING, WHY_PEER_SAYS_IT, attribution } from "./copy";
+import { BUTTON, EXPLAIN, MAP, PEERS_READING, WHY_PEER_SAYS_IT, attribution } from "./copy";
 import { useReadingPrefsStore } from "@/store/reading-prefs";
 import {
   DOCK_BOTTOM_PX,
@@ -647,9 +651,22 @@ function PaperSentence({ text, where, page }: { text: string; where?: string; pa
 /** The look of the card's small buttons under an answer. */
 const ANSWER_BUTTON = "rounded-full border border-border-strong bg-surface px-3 py-1 font-mono text-caption text-text-muted transition-colors hover:text-heading disabled:opacity-50";
 
+/** Why there is no explanation for a reader with no model to ask, and the way to get one. */
+function NeedsModel({ signIn, returnTo }: { signIn: boolean; returnTo?: string }) {
+  return (
+    <p data-explain-needs-model="" className="mt-4 font-reading text-body leading-[1.6] text-text-muted">
+      {signIn ? EXPLAIN.needsSignIn : EXPLAIN.needsKey}{" "}
+      <Link href={(signIn ? signInHref(returnTo) : ADD_KEY_HREF) as Route} className="text-heading underline decoration-border-strong underline-offset-4">
+        {signIn ? BUTTON.signIn : BUTTON.addKey}
+      </Link>
+    </p>
+  );
+}
+
 /**
  * The card itself: its passage as a quote, the paper's own definition when it
- * has one, and, with a key, the model's two parts or the state it is in; then,
+ * has one, and, with a key, the model's two parts or the state it is in
+ * (without one, what is missing); then,
  * once there is a first answer to talk about, the thread and — pinned at the
  * foot, outside the part that scrolls — the input and its Send button.
  * Presentational and hook-free: `ExplainBox` owns what it shows and where.
@@ -660,6 +677,8 @@ export function ExplainCard({
   term,
   termWhere,
   canAsk,
+  keyNeedsSignIn = false,
+  signInReturnTo,
   status,
   onClose,
   style,
@@ -681,6 +700,9 @@ export function ExplainCard({
   term: PaperTerm | null;
   termWhere: { where: string; page?: number } | null;
   canAsk: boolean;
+  /** Without a model: a key is saved here and only the sign-in is missing, and where the sign-in brings the reader back to. */
+  keyNeedsSignIn?: boolean;
+  signInReturnTo?: string;
   status: ExplainStatus;
   onClose: () => void;
   style?: CSSProperties;
@@ -814,6 +836,8 @@ export function ExplainCard({
         </div>
       )}
 
+      {!canAsk && <NeedsModel signIn={keyNeedsSignIn} returnTo={signInReturnTo} />}
+
       {canAsk && status.kind !== "none" && (
         <div role="status" aria-live="polite" className={`mt-4 space-y-4 ${dock ? "mb-4" : ""}`}>
           {status.kind === "loading" && <p className="annotation text-text-faint">{EXPLAIN.loading}</p>}
@@ -915,6 +939,9 @@ export interface ExplainBoxProps {
   terms: readonly PaperTerm[];
   /** Whether the reader has a model to ask (their own key, or Peer's signed in). */
   canAsk: boolean;
+  /** Without a model: a key is saved here and only the sign-in is missing, and where the sign-in brings the reader back to. */
+  keyNeedsSignIn?: boolean;
+  signInReturnTo?: string;
   /** The one request, made when the reader clicks — never before. */
   onAsk: (target: SelectionTarget) => Promise<AskResult>;
   /** An answer already kept for this passage: opens at once, no request. */
@@ -943,7 +970,7 @@ export interface ExplainBoxProps {
   notes?: AnswerNotes;
 }
 
-export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, reading, cachedTurns, onReply, onSayMore, onResetThread, onUnavailable, openRef, notes }: ExplainBoxProps) {
+export function ExplainBox({ target: given, terms, canAsk, keyNeedsSignIn, signInReturnTo, onAsk, cached, reading, cachedTurns, onReply, onSayMore, onResetThread, onUnavailable, openRef, notes }: ExplainBoxProps) {
   // P11-42 rule 2 (ruling §1h.139 (b)): a selection in a figure's caption or a section's heading is this box's as a paragraph's is (P11-26 rule 4 kept it out, because the
   // explain route could not find such a passage; it can now, `locatePassage` with `blocks`): the thumb bar's cell, `e` and the selection's button are offered for it.
   const target = given;
@@ -1135,11 +1162,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
     };
   }, [isOpen, docked]);
 
-  // The paper's own definition inside the open window's passage; and inside the new selection's, which
-  // is what makes its button worth showing for a reader with no key.
+  // The paper's own definition inside the open window's passage.
   const term = placed ? definingTerm(terms, placed.passage) : null;
-  const offeredTerm = offered ? definingTerm(terms, offered.passage) : null;
-  const next = offered !== null && (offeredTerm !== null || canAsk) ? offered : null;
   const asked = explainTarget;
 
   // What the button's click does — and what `e` does through `openRef`: explain `selection` (the
@@ -1232,8 +1256,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
 
   const openBox = () => {
     // A selection the window does not hold yet: explain it (in the window, when one is open).
-    if (next) {
-      start(next);
+    if (offered) {
+      start(offered);
       raiseSelf();
       return;
     }
@@ -1317,13 +1341,13 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
 
   // P9-41 (ruling §1h.66): under 768 px the thumb bar is the page's foot (`md:hidden`), and the control is a cell of its rail, not a
   // pill (a pill above the bar covered 1,790 to 2,473 px² of the words scrolling under it). The box draws nothing there and says, through
-  // `explain-offer.ts`, whether the bar should show the cell: while a control is on offer for the current selection (`next`: settled, the
-  // reader's to explain — a key, or a defined term of the paper) and that selection is not wholly out of the viewport — scrolled away
+  // `explain-offer.ts`, whether the bar should show the cell: while a control is on offer for the current selection (`offered`: settled,
+  // and not the one the window holds) and that selection is not wholly out of the viewport — scrolled away
   // above the screen or below it (read as the page scrolls, `measured`), the cell goes and the rail is as it was; scrolled back, it
   // returns. The bar's press is the page's `explain` action, which is `openBox` (`openRef`): the window opens for the selection, and
   // there is nothing on offer after that. Taken back when the page is left.
-  const nextAt = next ? whereOf(next) : null;
-  const inBar = nextAt !== null && viewport.width < MASTHEAD_MIN_VIEWPORT_PX && nextAt.bounds.bottom > 0 && nextAt.bounds.top < viewport.height;
+  const offeredAt = offered ? whereOf(offered) : null;
+  const inBar = offeredAt !== null && viewport.width < MASTHEAD_MIN_VIEWPORT_PX && offeredAt.bounds.bottom > 0 && offeredAt.bounds.top < viewport.height;
   useEffect(() => {
     setExplainOffer(inBar);
   }, [inBar]);
@@ -1409,6 +1433,8 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
       term={term}
       termWhere={term ? termSource(term, reading) : null}
       canAsk={canAsk}
+      keyNeedsSignIn={keyNeedsSignIn}
+      signInReturnTo={signInReturnTo}
       status={open.status}
       onClose={close}
       thread={threadView}

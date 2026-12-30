@@ -4,8 +4,28 @@ All notable user-facing or infrastructure changes to Peer. Newest at the top.
 
 ## Unreleased
 
-Bookmarks, a list of your highlights, and pages that stay where you are reading.
+Your notes and highlights on every device, one copy of each uploaded paper,
+bookmarks, a list of your highlights, and pages that stay where you are reading.
 
+- **Notes and highlights follow your account.** Signed in, everything you write
+  or highlight on a paper is stored against your account and shows on every
+  device you sign in on. What you made before this goes up the next time you
+  open Peer on the device it was made on. Two devices that wrote on one paper
+  end up with both. Signed out, notes stay in the browser as before. The
+  privacy page says what is stored.
+- **One copy of each uploaded paper.** Upload a PDF you already uploaded, even a
+  fresh download of it, and Peer opens the copy you have, with your notes. When
+  it cannot tell for certain, it asks. Copies you already had are put together:
+  their notes and highlights move onto one, and Saved lists the paper once.
+- **Explain this is always there.** The button now stands over every selection, a
+  single word or a whole paragraph. It used to go missing over most short
+  selections in a browser with no AI key, and nothing said why. Without a key it
+  opens and tells you what is missing, with a link to add it. A key stays in the
+  browser where you added it, so each device needs its own.
+- **Change or remove a mark right where it is.** Click highlighted, bold or
+  circled words and the small box with the colours and Remove opens just above
+  them, where the tools for a new selection open. It used to open at the right of
+  the page.
 - **Bookmarks.** In Book view, press the bookmark button left of the ← arrow to
   save the page you are on. The contents pane has a new tab, "bookmark": press a
   bookmark there to go back to its place. A bookmark holds on to the words, not

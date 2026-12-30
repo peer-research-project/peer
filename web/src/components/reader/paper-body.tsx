@@ -646,6 +646,20 @@ function lineOf(pieces: readonly ViewRect[]): ViewRect {
   return { left: Math.min(...line.map((rect) => rect.left)), top: Math.min(...line.map((rect) => rect.top)), right: Math.max(...line.map((rect) => rect.right)), bottom: Math.max(...line.map((rect) => rect.bottom)) };
 }
 
+/** Where a run of words stands, from its pieces in reading order: the box of all of them, and its first line and its last. */
+export function extentOf(pieces: readonly ViewRect[]): { bounds: ViewRect; first: ViewRect; last: ViewRect } {
+  return {
+    bounds: {
+      left: Math.min(...pieces.map((rect) => rect.left)),
+      top: Math.min(...pieces.map((rect) => rect.top)),
+      right: Math.max(...pieces.map((rect) => rect.right)),
+      bottom: Math.max(...pieces.map((rect) => rect.bottom)),
+    },
+    first: lineOf(pieces),
+    last: lineOf([...pieces].reverse()),
+  };
+}
+
 /** Where a range is on screen: its last line with a width — a range that ends
  *  at the start of the next block ends with one that has none — and the box of
  *  all its lines. Null when it has no size at all (off screen). With the paragraph's `<p>`
@@ -656,14 +670,9 @@ function measureRange(range: RangeLike, paragraph?: ElementLike): ViewRects | nu
   const last = sized.length > 0 ? sized[sized.length - 1] : rects.length > 0 ? rects[rects.length - 1] : range.getBoundingClientRect();
   if (!hasSize(last)) return null;
   const lines = sized.length > 0 ? sized : [last];
-  const bounds = {
-    left: Math.min(...lines.map((rect) => rect.left)),
-    top: Math.min(...lines.map((rect) => rect.top)),
-    right: Math.max(...lines.map((rect) => rect.right)),
-    bottom: Math.max(...lines.map((rect) => rect.bottom)),
-  };
+  const { bounds, first, last: end } = extentOf(lines);
   const box = paragraph?.getBoundingClientRect?.();
-  return { rect: plain(last), bounds, ...(lines.length > 1 ? { first: lineOf(lines), last: lineOf([...lines].reverse()) } : {}), ...(box && hasSize(box) ? { paragraph: plain(box) } : {}) };
+  return { rect: plain(last), bounds, ...(lines.length > 1 ? { first, last: end } : {}), ...(box && hasSize(box) ? { paragraph: plain(box) } : {}) };
 }
 
 /**

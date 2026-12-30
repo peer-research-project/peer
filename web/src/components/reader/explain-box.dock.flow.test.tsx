@@ -504,7 +504,7 @@ describe("ExplainBox — the dock stays open across selections (P8-02, BACKLOG-3
     run.mounted.unmount();
   });
 
-  it("with no key, a new selection that the paper does not define gets no button and the window stays; one it defines does", async () => {
+  it("with no key, a new selection leaves the window as it is until the reader asks; then the window takes it, defined by the paper or not", async () => {
     const defined = { ...first, passage: "The rafting ratio rose." };
     const plain = { ...second, passage: "Specimens were machined from a single casting." };
     const other = { ...second, passage: "The rafting ratio is the same in all bars." };
@@ -514,6 +514,11 @@ describe("ExplainBox — the dock stays open across selections (P8-02, BACKLOG-3
       (tree) => {
         expect(look(tree).button).toBeUndefined();
         expect(look(tree).passage).toBe(defined.passage);
+      },
+      (tree) => click(tree),
+      (tree) => {
+        expect(look(tree).passage).toBe(plain.passage);
+        expect(look(tree).term).toBeNull();
       },
       selectNext(other),
       (tree) => click(tree),

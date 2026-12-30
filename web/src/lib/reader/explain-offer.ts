@@ -11,9 +11,8 @@
 // the action stays the channel's — the cell calls the page's own `explain`, the same one the `e` key and the pill called, so the
 // press has one meaning wherever it comes from. Nothing about the selection is held here (not its words, not its place).
 //
-// The box is the only writer: it publishes while the selection is settled, is the reader's to explain (a key, or a defined term of
-// the paper), is on the screen, and the viewport is under 768 px; it takes the offer back when any of that stops being true and
-// when the page is left. The bar is the only reader. A server render never sets it, so the server markup has no cell.
+// The box is the only writer: it publishes while the selection is settled, is on the screen, and the viewport is under 768 px; it takes
+// the offer back when any of that stops being true and when the page is left. The bar is the only reader. A server render never sets it, so the server markup has no cell.
 //
 // P11-13 (B P11-03 §2.5; ruling §1h.113 (b) O-5): a second flag of the same kind for the bar's Highlight cell. The explain box keeps
 // publishing its own; the selection toolbar (`selection-toolbar.tsx`) is the writer of this one, while a settled selection on the

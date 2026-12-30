@@ -103,6 +103,7 @@ import {
 import { fileName, reference, toBibtex, toMarkdown } from "@/lib/notes/export";
 import { blankNote } from "@/lib/notes/templates";
 import { newestFirst, useNotesStore } from "@/store/notes";
+import { deleteNoteQuestion, useNotesPlace } from "@/store/notes-place";
 import { useFeedStore } from "@/store/feed";
 import { COMMAND } from "@/components/ui/command";
 import { NotesBackLink } from "./back-link";
@@ -1842,7 +1843,7 @@ export function NoteEditor({
   };
 
   const deleteNote = () => {
-    if (!window.confirm("Delete this note? It is kept only in this browser, so it cannot be brought back.")) return;
+    if (!window.confirm(deleteNoteQuestion("this note", useNotesPlace.getState().place))) return;
     try {
       removeNote(note.id);
       dirty.current = false;

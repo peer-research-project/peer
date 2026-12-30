@@ -129,7 +129,7 @@ import { useReaderTab } from "@/components/reader/use-reader-tab";
 import { useRestoreReaderPlace } from "@/lib/notes/return-to-paper";
 import { settledQuestions, useReadingQuestionsHydrated } from "@/store/reading-questions";
 import { ExplainBoundary } from "@/components/reader/explain-boundary";
-import { SelectionToolbar, selectionCanExplain } from "@/components/reader/selection-toolbar";
+import { SelectionToolbar } from "@/components/reader/selection-toolbar";
 import { StickyNotes, useTakeNote } from "@/components/notes/sticky-note";
 import { canHighlight, useHighlight } from "@/components/notes/highlight";
 import { useHighlightStrip } from "@/components/notes/highlight-strip";
@@ -149,6 +149,7 @@ import { deepReportRequested, reportForReading, useModelReport } from "@/compone
 import { usePrivateSupplement } from "@/components/reader/use-private-supplement";
 import { PrivatePdfStatus } from "@/components/reader/private-pdf-status";
 import { UploadButton } from "@/components/briefing/upload-button";
+import { useUploadMoves } from "@/lib/papers/tidy-duplicate-uploads";
 import { useAuthUser } from "@/components/account/use-auth-user";
 import {
   BODY,
@@ -494,6 +495,9 @@ export default function PaperReadingPage({
   // store yet) the page would otherwise fall straight to the "not found"
   // branch below instead of ever fetching the record.
   const isUploadId = id.startsWith("upload:");
+  // Another copy of this paper is the one that stays (`tidy-duplicate-uploads.ts`): its page has the notes of both.
+  const movedTo = useUploadMoves((s) => (isUploadId ? s.to[id] : undefined));
+  useEffect(() => { if (movedTo) router.replace(`/papers/${encodeURIComponent(movedTo)}`); }, [movedTo, router]);
   const auth = useAuthUser();
   const accountScope = auth.kind === "signed-in" ? auth.user.id : auth.kind;
   const fetchKey = `${accountScope}:${id}`;
@@ -993,7 +997,7 @@ function Reader({
   const takeNote = useTakeNote({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onUnavailable: (reason) => showToast(reason) });
   // P11-17b (owner item 8; B P11-04 §5; ruling §1h.112): "Highlight" on the selection — the passage painted in the paper (Yellow, black words), kept as a
   // block of the paper's own note, the colour strip raised in the margin. Beside `takeNote`, with the same inputs. A Tier 0 act: it needs no key and no
-  // model, so the toolbar offers it whether or not the page can explain (`canHighlight` below is its own gate, never `canExplain`'s: a paragraph, a heading or a caption of the
+  // model, so the toolbar offers it whether or not the page can explain (`canHighlight` below is its own gate: a paragraph, a heading or a caption of the
   // paper's body, and, since P11-28, a Summary block or an answer).
   const highlight = useHighlight({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onUnavailable: (reason) => showToast(reason) });
   // The owner, 2026-12-29: an "Explain this" answer, or words of one, kept as a note on the passage it explains.
@@ -1816,17 +1820,17 @@ function Reader({
     <SectionLinks headings={bodyHeadings}>
       {/* P11-14 (B P11-02 D3): a throw in the box leaves the paper and everything else on the page as they are, and shows one quiet line in its place. */}
       <ExplainBoundary key={paper.id}>
-        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} notes={{ paperId: paper.id, save: keepAnswer }} />
+        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} keyNeedsSignIn={signInForKey} signInReturnTo={paperReturnPath(paper.id)} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} notes={{ paperId: paper.id, save: keepAnswer }} />
       </ExplainBoundary>
     </SectionLinks>
     {/* P10-09a (review 7.1, 8.4; ruling §1h.78): the pill above a selection with "Explain this" and "Take notes", and
         the sticky notes it opens at the right. Fixed, in the window's pixels, like the box above. P11-17b: and "Highlight" — wherever `canHighlight`
         accepts the selection (a paragraph, a heading or a caption of the paper's body; since P11-28 a Summary block or an answer), with or without a key. */}
-    <SelectionToolbar target={explainTarget} canExplain={selectionCanExplain({ canAsk: explainCanAsk, terms, passage: explainTarget?.unavailableReason ? null : explainTarget?.passage ?? null })} onExplain={openExplain} onTakeNote={takeNote} onHighlight={highlight} onBold={(target) => highlight(target, "bold")} onCircle={(target) => highlight(target, "circle")} canHighlight={canHighlight(explainTarget)} />
+    <SelectionToolbar target={explainTarget} onExplain={openExplain} onTakeNote={takeNote} onHighlight={highlight} onBold={(target) => highlight(target, "bold")} onCircle={(target) => highlight(target, "circle")} canHighlight={canHighlight(explainTarget)} />
     <StickyNotes key={paper.id} paper={paper} reveal={reveal} />
     {/* P11-15 (owner item 1): a figure opened from the paper's body, in the margin's stack, or the lightbox where there is no margin. One per paper, as the stickies: the store's keys repeat across papers. Its key is not the stickies' (a sibling's), or React meets two children with one key. */}
     <FigureHost key={`figure:${paper.id}`} />
-    {/* P11-17b (owner item 8; B P11-04 §5): the highlight's colour strip, in the margin, level with its mark — raised by the Highlight action and by a click
+    {/* P11-17b (owner item 8; B P11-04 §5): the highlight's colour strip, beside the marked words — raised by the Highlight action and by a click
         on a mark (`onHighlightClick` above). One per paper, as the stickies and the figure host: it hides the strip when it unmounts. Outside the zoom
         container, as the cards are: it is placed in the window's pixels. */}
     <HighlightStripHost key={`highlight-strip:${paper.id}`} paperId={paper.id} />

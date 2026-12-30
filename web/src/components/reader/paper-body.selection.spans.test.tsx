@@ -110,7 +110,7 @@ const spans = (read: unknown): unknown => (read as { spansBlocks?: unknown } | n
 /** Whether the read carries the field at all: it is set only when it is true. */
 const carries = (read: unknown): boolean => read !== null && typeof read === "object" && "spansBlocks" in read;
 /** What the margin offers for a read, as the page asks it (`canHighlight` of the target, a handler for Highlight, a key). */
-const offered = (read: Parameters<typeof canHighlight>[0]) => offeredActions({ canExplain: true, onHighlight: () => undefined, canHighlight: canHighlight(read) });
+const offered = (read: Parameters<typeof canHighlight>[0]) => offeredActions({ onHighlight: () => undefined, canHighlight: canHighlight(read) });
 
 describe("readSelection — a selection across two blocks of one Summary or answer says so (P11-50, ruling §1h.155 rule 1)", () => {
   it("across two Summary blocks, short: still a target of the first block's id (Explain this and Take notes keep it), and it spans blocks", () => {

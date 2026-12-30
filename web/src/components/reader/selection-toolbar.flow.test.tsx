@@ -102,7 +102,7 @@ const selection = (over: Partial<ExplainSelection> = {}): ExplainSelection => ({
 });
 
 type Props = Parameters<typeof SelectionToolbar>[0];
-const base = (over: Partial<Props> = {}): Props => ({ target: selection(), canExplain: true, onExplain: vi.fn(), onTakeNote: vi.fn(), ...over });
+const base = (over: Partial<Props> = {}): Props => ({ target: selection(), onExplain: vi.fn(), onTakeNote: vi.fn(), ...over });
 
 const lookAt = (tree: ReactNode): Look => {
   const element = tree as ReactElement<{ place: ToolbarPlace; onHighlight: unknown }> | null;
@@ -369,13 +369,13 @@ describe("SelectionToolbar — the third action and the phone's cell (P11-13, ru
 
 // ── P11-27 (ruling §1h.122) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Rule 2: a selection in a caption or a heading is offered Take notes and Highlight. Explain this was not offered for it (the explain route found a passage in the paper's paragraphs
-// only); since P11-42 (rule 2) it is, when the page can explain, as a paragraph's is. (Rule 1, the group in the margin over a card, is retired: the owner, 2026-12-29.)
-type Peek = { place: ToolbarPlace | null; canExplain: unknown; onHighlight: unknown };
+// only); since P11-42 (rule 2) it is, as a paragraph's is (`selection-toolbar.test.tsx`: the button stands for every selection). (Rule 1, the group in the margin over a card, is retired: the owner, 2026-12-29.)
+type Peek = { place: ToolbarPlace | null; onHighlight: unknown };
 const peek = (tree: ReactNode): Peek => {
-  const element = tree as ReactElement<{ place: ToolbarPlace; canExplain: unknown; onHighlight: unknown }> | null;
+  const element = tree as ReactElement<{ place: ToolbarPlace; onHighlight: unknown }> | null;
   return element && typeof element === "object" && "props" in element
-    ? { place: element.props.place, canExplain: element.props.canExplain, onHighlight: element.props.onHighlight }
-    : { place: null, canExplain: undefined, onHighlight: undefined };
+    ? { place: element.props.place, onHighlight: element.props.onHighlight }
+    : { place: null, onHighlight: undefined };
 };
 
 describe("SelectionToolbar — a selection in a caption or a heading (P11-27 rule 2)", () => {
@@ -390,36 +390,6 @@ describe("SelectionToolbar — a selection in a caption or a heading (P11-27 rul
       expect(got.place).toEqual({ left: 300, top: over(400), below: false });
       expect(typeof got.onHighlight, kind).toBe("function");
     }
-  });
-
-  // RE-AIMED (§1c), P11-42 rule 2 (round 2 Theme B readers r1, r2, r3; ruling §1h.139 (b)): was "is not offered Explain this, whatever the page says it can explain: the route
-  // would not find the passage". The route finds a caption's and a heading's words now (`locatePassage` with `blocks`), so the page's word stands, as a paragraph's does.
-  it("is offered Explain this when the page can explain, beside Take notes and Highlight, and not when it cannot — as a paragraph's is (P11-42 rule 2)", async () => {
-    stub.margin = MARGIN;
-    for (const kind of ["heading", "caption"] as const) {
-      const can = await scenario(base({ target: block(kind), canExplain: true, onHighlight: vi.fn(), canHighlight: true }));
-      const yes = peek(can.trees[can.trees.length - 1]);
-      can.mounted.unmount();
-      const cannot = await scenario(base({ target: block(kind), canExplain: false, onHighlight: vi.fn(), canHighlight: true }));
-      const no = peek(cannot.trees[cannot.trees.length - 1]);
-      cannot.mounted.unmount();
-      expect(yes.canExplain, kind).toBe(true);
-      expect(typeof yes.onHighlight, kind).toBe("function");
-      expect(yes.place, kind).not.toBeNull();
-      expect(no.canExplain, kind).toBe(false);
-    }
-  });
-
-  it("is offered Explain this for a paragraph exactly as before (the page's word stands)", async () => {
-    stub.margin = MARGIN;
-    const yes = await scenario(base({ canExplain: true }));
-    const yesNow = peek(yes.trees[yes.trees.length - 1]);
-    yes.mounted.unmount();
-    const no = await scenario(base({ canExplain: false }));
-    const noNow = peek(no.trees[no.trees.length - 1]);
-    no.mounted.unmount();
-    expect(yesNow.canExplain).toBe(true);
-    expect(noNow.canExplain).toBe(false);
   });
 });
 
