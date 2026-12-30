@@ -205,6 +205,15 @@ describe("/privacy - Check key and where the model key lives", () => {
     expect(section.indexOf(CHECK_SENTENCES)).toBeGreaterThan(section.indexOf("The key is used for that request"));
   });
 
+  it("says that Peer asks once about a key and where a no is kept, and the code keeps it there and sends it nowhere", () => {
+    expect(text()).toContain(
+      "When you are signed in and this browser has no key, Peer asks once whether you want to add one. If you say no, that answer is kept in this browser, and only there, so that Peer does not ask again.",
+    );
+    const reminder = code("src/lib/profile/key-reminder.ts") + code("src/components/key-reminder.tsx");
+    expect(reminder).toContain('setItem(KEY_REMINDER_STORAGE_KEY, "1")');
+    expect(reminder).not.toMatch(/fetch\(|apiFetch|sendBeacon|supabase/);
+  });
+
   it("names the button by its own label, and the button's note says the same thing the page does", () => {
     // A label that changes in the component shows up here.
     expect(text()).toContain(`If you press ${KEY_CHECK_COPY.button}, your browser sends the key to Peer's server`);

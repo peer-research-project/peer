@@ -69,6 +69,7 @@ import {
   accountStepCopy,
 } from "./account-step";
 import { aiStepSummary } from "./summary";
+import { quietKeyReminder } from "@/lib/profile/key-reminder";
 
 const DEFAULT_NAME = "Peer Member";
 const TOPIC_EXAMPLES = ["Artificial intelligence", "Climate science", "Materials science", "Neuroscience", "Design"];
@@ -153,6 +154,10 @@ export default function WelcomePage() {
 
   const key: StepKey | null = step === null ? null : steps[step].key;
   const isLast = step === total - 1;
+  // Whoever has this step in front of them has been asked about a key: the reminder (`components/key-reminder.tsx`) does not ask again on this visit.
+  useEffect(() => {
+    if (key === "ai") quietKeyReminder();
+  }, [key]);
   const topicsIdx = steps.findIndex((m) => m.key === "topics");
   // On the Account step, until the reader signs in, Next skips sign-in.
   const skipSignIn = key === "account" && auth !== "signed-in";

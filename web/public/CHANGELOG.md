@@ -22,6 +22,10 @@ bookmarks, a list of your highlights, and pages that stay where you are reading.
   selections in a browser with no AI key, and nothing said why. Without a key it
   opens and tells you what is missing, with a link to add it. A key stays in the
   browser where you added it, so each device needs its own.
+- **A reminder when a device has no AI key.** Signed in on a browser with no key,
+  Peer asks once whether you want to add one: a key stays in the browser where
+  you typed it and does not follow your account. Say no and it does not ask
+  again there.
 - **Change or remove a mark right where it is.** Click highlighted, bold or
   circled words and the small box with the colours and Remove opens just above
   them, where the tools for a new selection open. It used to open at the right of
