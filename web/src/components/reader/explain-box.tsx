@@ -86,7 +86,7 @@
 // passage's opening words with an ellipsis (`previewOf`), as for any passage over 80 characters, so it shows the same words clipped or not. The kept answer, the thread and the
 // window's key stay the whole passage's: only the request is clipped. A reply's request carries the whole passage and the route clips it to the same words.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { hasUserLlmOverride } from "@/lib/feed/ai-tier";
 import { setExplainOffer } from "@/lib/reader/explain-offer";
 import { explainRequestRange, explainTarget, sameExplainTarget } from "@/lib/reader/explain-range";
@@ -100,7 +100,7 @@ import type { PaperReading } from "@/lib/papers/reading";
 import type { PaperTerm } from "@/lib/papers/report";
 import { MAX_EXPLAIN_MESSAGE_CHARS, threadFull, type ExplainTurn } from "@/store/explain-threads";
 import type { Paper, UserProfile } from "@/types";
-import { EXPLAIN, PEERS_READING, WHY_PEER_SAYS_IT } from "./copy";
+import { EXPLAIN, MAP, PEERS_READING, WHY_PEER_SAYS_IT, attribution } from "./copy";
 import { useReadingPrefsStore } from "@/store/reading-prefs";
 import {
   DOCK_BOTTOM_PX,
@@ -127,6 +127,8 @@ import { useMarginStack } from "./margin-stack-scroll";
 import { CardDivider } from "./card-divider";
 import { asItems, firstAnswerMessage, keyToSend, postExplain, moreReply, replyPair, sayMoreOf, type ReplyResult } from "./explain-thread";
 import type { ExplainSelection, ExplainSource, SelectionTarget, ViewRect, ViewRects } from "./paper-body";
+import { KeepAnswerButton, KeepWordsButton, type AnswerNotes } from "@/components/notes/answer-note";
+import { firstAnswerParts, questionOf, replyParts } from "@/lib/notes/answer-note";
 
 // ── What the card shows ────────────────────────────────────────────────
 
@@ -594,7 +596,7 @@ function ItemsTable({ items }: { items: readonly ExplainItem[] }) {
       </thead>
       <tbody>
         {items.map((item, row) => (
-          <tr key={row} className="align-top">
+          <tr key={row} data-answer-part="item" className="align-top">
             {[item.term, item.here, item.read].map((cell, column) => (
               <td key={column} className="font-reading text-body-sm leading-[1.45] text-text break-words border-b border-border py-2 pr-3">
                 {cell}
@@ -610,8 +612,8 @@ function ItemsTable({ items }: { items: readonly ExplainItem[] }) {
 /** One message of the thread: the reader's under "You"; Peer's under "Peer", the
  *  paper's own sentence through `EvidenceQuote` when it was verified, else Peer's
  *  reading label beside the prose and no quote (§1f.17). A reply's term table (P3-07)
- *  sits under its prose and above its quote. */
-function TurnView({ turn }: { turn: ExplainTurn }) {
+ *  sits under its prose and above its quote. `question` is the reader's message a reply answers: what a note kept from it says first. */
+function TurnView({ turn, question }: { turn: ExplainTurn; question?: string }) {
   if (turn.role === "reader") {
     return (
       <div>
@@ -621,14 +623,29 @@ function TurnView({ turn }: { turn: ExplainTurn }) {
     );
   }
   return (
-    <div>
+    <div data-answer-part="text" data-answer-to={question}>
       <PartHeading peers={turn.peer === true}>{EXPLAIN.peer}</PartHeading>
       <p className="font-reading text-body leading-[1.6] text-text mt-1">{turn.text}</p>
       {turn.items && turn.items.length > 0 && <ItemsTable items={turn.items} />}
-      {turn.evidence && turn.peer !== true && <EvidenceQuote text={turn.evidence} where={turn.evidenceWhere ?? "abstract"} page={turn.page} />}
+      {turn.evidence && turn.peer !== true && <PaperSentence text={turn.evidence} where={turn.evidenceWhere} page={turn.page} />}
     </div>
   );
 }
+
+/** Where a sentence of the paper stands, as `EvidenceQuote` writes it. */
+const whereLine = (where: string | undefined, page: number | undefined) => `${attribution(where ?? "abstract")}${typeof page === "number" ? ` · ${MAP.page(page)}` : ""}`;
+
+/** The paper's own sentence in an answer. */
+function PaperSentence({ text, where, page }: { text: string; where?: string; page?: number }) {
+  return (
+    <div data-answer-part="quote" data-answer-where={whereLine(where, page)}>
+      <EvidenceQuote text={text} where={where ?? "abstract"} page={page} />
+    </div>
+  );
+}
+
+/** The look of the card's small buttons under an answer. */
+const ANSWER_BUTTON = "rounded-full border border-border-strong bg-surface px-3 py-1 font-mono text-caption text-text-muted transition-colors hover:text-heading disabled:opacity-50";
 
 /**
  * The card itself: its passage as a quote, the paper's own definition when it
@@ -655,6 +672,7 @@ export function ExplainCard({
   behind,
   onRaise,
   compact = false,
+  notes,
 }: {
   passage: string;
   /** The heading of the section the passage sits in. */
@@ -678,17 +696,29 @@ export function ExplainCard({
    *  first words are shown as Peer's own under a label naming where they are from, not as a quote with a section (§1f.17). The paper's body when absent. */
   source?: ExplainSource;
   /** The card itself — the one thing that scrolls, and what the sheet's height is read from. */
-  cardRef?: Ref<HTMLDivElement>;
-  inputRef?: Ref<HTMLTextAreaElement>;
+  cardRef?: RefObject<HTMLDivElement | null>;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** P11-14: another card of the margin's stack is in front, so only this card's header shows — a header tall, with the big highlighted X at
    *  the start (O-7), the title and the passage's opening words; a press on it raises the card (`onRaise`). */
   behind?: boolean;
   onRaise?: () => void;
   compact?: boolean;
+  /** The owner, 2026-12-29: an answer, or words of one, kept as a note on the passage (`answer-note.tsx`). Without it the card has no such button. */
+  notes?: AnswerNotes & { selection: ExplainSelection };
 }) {
   const asking = canAsk && status.kind === "answer" ? thread : undefined;
   const full = asking ? threadFull(asking.turns) : false;
   const sendBlocked = (asking?.pending ?? false) || full;
+  const hereLabel = source === undefined || source === "paper" ? EXPLAIN.here : WHY_PEER_SAYS_IT;
+  // P3-07: one button, under Peer's latest reply only — and never under the first
+  // answer (no turn yet), nor under a reply that is already the long form.
+  const more = asking?.onSayMore && sayMoreOf(asking.turns) !== null ? (
+    <button type="button" data-explain-say-more="" disabled={sendBlocked} onClick={() => asking.onSayMore?.()} className={ANSWER_BUTTON}>
+      {EXPLAIN.sayMore}
+    </button>
+  ) : null;
+  /** The row under an answer: keep it, and what else the card offers there. */
+  const under = (keep: ReactNode, rest: ReactNode = null) => (keep ? <div className="flex flex-wrap items-center gap-2">{keep}{rest}</div> : rest);
   if (behind) {
     // The card is the same element in the same place, a header tall; its body is not drawn (the thread and the draft live in the box's
     // session, so nothing is lost) and its height is not measured (no `cardRef`) until it is raised.
@@ -791,32 +821,30 @@ export function ExplainCard({
           {status.kind === "not_in_paper" && <p className="annotation text-text-faint">{EXPLAIN.notInPaper}</p>}
           {status.kind === "answer" && (
             <>
-              <section>
+              <section data-answer-part="text">
                 <PartHeading peers>{EXPLAIN.meaning}</PartHeading>
                 <p className="font-reading text-body leading-[1.6] text-text mt-2">{status.answer.meaning}</p>
               </section>
-              <section>
-                <PartHeading peers={status.answer.here.peer === true}>{source === undefined || source === "paper" ? EXPLAIN.here : WHY_PEER_SAYS_IT}</PartHeading>
+              <section data-answer-part="text">
+                <PartHeading peers={status.answer.here.peer === true}>{hereLabel}</PartHeading>
                 <p className="font-reading text-body leading-[1.6] text-text mt-2">{status.answer.here.text}</p>
                 {status.answer.here.evidence && status.answer.here.peer !== true && (
-                  <EvidenceQuote text={status.answer.here.evidence} where={status.answer.here.evidenceWhere ?? "abstract"} page={status.answer.here.page} />
+                  <PaperSentence text={status.answer.here.evidence} where={status.answer.here.evidenceWhere} page={status.answer.here.page} />
                 )}
               </section>
               {status.answer.items && status.answer.items.length > 0 && <ItemsTable items={status.answer.items} />}
-              {asking?.turns.map((turn, index) => <TurnView key={index} turn={turn} />)}
-              {asking?.onSayMore && sayMoreOf(asking.turns) !== null && (
-                // P3-07: one button, under Peer's latest reply only — and never under the first
-                // answer (no turn yet), nor under a reply that is already the long form.
-                <button
-                  type="button"
-                  data-explain-say-more=""
-                  disabled={sendBlocked}
-                  onClick={() => asking.onSayMore?.()}
-                  className="rounded-full border border-border-strong bg-surface px-3 py-1 font-mono text-caption text-text-muted transition-colors hover:text-heading disabled:opacity-50"
-                >
-                  {EXPLAIN.sayMore}
-                </button>
-              )}
+              {under(notes && <KeepAnswerButton notes={notes} selection={notes.selection} parts={firstAnswerParts(status.answer, { meaning: EXPLAIN.meaning, here: hereLabel }, whereLine)} className={ANSWER_BUTTON} />)}
+              {asking?.turns.map((turn, index) => {
+                if (turn.role === "reader") return <TurnView key={index} turn={turn} />;
+                const question = questionOf(asking.turns, index);
+                return (
+                  <Fragment key={index}>
+                    <TurnView turn={turn} question={question} />
+                    {under(notes && <KeepAnswerButton notes={notes} selection={notes.selection} parts={replyParts(turn, whereLine)} question={question} className={ANSWER_BUTTON} />, index === asking.turns.length - 1 ? more : null)}
+                  </Fragment>
+                );
+              })}
+              {notes && cardRef && <KeepWordsButton notes={notes} selection={notes.selection} cardRef={cardRef} />}
               {asking?.pending && <p className="annotation text-text-faint">{EXPLAIN.thinking}</p>}
               {asking?.failed && <p className="annotation text-text-faint">{EXPLAIN.unavailable}</p>}
               {full && <p className="annotation text-text-faint">{EXPLAIN.threadFull}</p>}
@@ -911,9 +939,11 @@ export interface ExplainBoxProps {
    *  current selection — the page's `e` key calls it. With the box already open
    *  it moves to the input instead. */
   openRef?: { current: (() => void) | null };
+  /** The owner, 2026-12-29: the page's way to keep an answer as a note on the passage. Without it the card offers none. */
+  notes?: AnswerNotes;
 }
 
-export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, reading, cachedTurns, onReply, onSayMore, onResetThread, onUnavailable, openRef }: ExplainBoxProps) {
+export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, reading, cachedTurns, onReply, onSayMore, onResetThread, onUnavailable, openRef, notes }: ExplainBoxProps) {
   // P11-42 rule 2 (ruling §1h.139 (b)): a selection in a figure's caption or a section's heading is this box's as a paragraph's is (P11-26 rule 4 kept it out, because the
   // explain route could not find such a passage; it can now, `locatePassage` with `blocks`): the thumb bar's cell, `e` and the selection's button are offered for it.
   const target = given;
@@ -1391,6 +1421,7 @@ export function ExplainBox({ target: given, terms, canAsk, onAsk, cached, readin
       compact={compact}
       behind={behind}
       onRaise={raiseSelf}
+      notes={notes && { ...notes, selection: open.selection }}
     />
     {compact && splitRow && splitNext && splitMine && splitOther && <CardDivider above={EXPLAIN_WINDOW_ID} below={splitNext.id} top={splitRow.top + splitRow.height - marginStack.bandTop} value={splitRow.height} pairHeight={splitRow.height + splitNext.height} min={splitMine.minimum ?? CARD_CONTENT_MIN_PX} max={splitRow.height + splitNext.height - (splitOther.minimum ?? CARD_CONTENT_MIN_PX)} />}
   </>);

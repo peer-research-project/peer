@@ -40,6 +40,12 @@ describe("/privacy — Your questions (P2-03)", () => {
     expect(entry).toContain("Peer does not log them or keep them");
   });
 
+  // The owner, 2026-12-29: an answer kept as a note is a note, held where the notes are.
+  it("says an answer saved as a note stays in this browser with the notes", () => {
+    const entry = html.slice(html.indexOf(">Your notes<"), html.indexOf(">Your bookmarks<"));
+    expect(entry).toContain("and the answers from Explain this that you save as a note are kept only in this browser. Peer never sends them to its servers");
+  });
+
   // The owner, 2026-12-29: bookmarks. Kept by a store no sync reads, and the sign-out touches only the feed, the profile and the Jev report.
   it("says bookmarks stay in this browser, and nothing but the reader, the button and the list reads their store", () => {
     const entry = html.slice(html.indexOf(">Your bookmarks<"), html.indexOf(">Your standing questions<"));

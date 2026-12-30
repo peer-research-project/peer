@@ -132,6 +132,7 @@ import { SelectionToolbar, selectionCanExplain } from "@/components/reader/selec
 import { StickyNotes, useTakeNote } from "@/components/notes/sticky-note";
 import { canHighlight, useHighlight } from "@/components/notes/highlight";
 import { useHighlightStrip } from "@/components/notes/highlight-strip";
+import { useKeepAnswer } from "@/components/notes/answer-note";
 import { HighlightStripHost } from "@/components/notes/highlight-strip-host";
 import { useSummaryHost } from "@/components/notes/note-tags";
 import { FigureHost } from "@/components/reader/figure-host";
@@ -994,6 +995,8 @@ function Reader({
   // model, so the toolbar offers it whether or not the page can explain (`canHighlight` below is its own gate, never `canExplain`'s: a paragraph, a heading or a caption of the
   // paper's body, and, since P11-28, a Summary block or an answer).
   const highlight = useHighlight({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, onUnavailable: (reason) => showToast(reason) });
+  // The owner, 2026-12-29: an "Explain this" answer, or words of one, kept as a note on the passage it explains.
+  const keepAnswer = useKeepAnswer({ paper, questions: settledQuestions(asked), forYourQuestions: report?.forYourQuestions, body: reading?.body, say: (text) => showToast(text) });
   // The tags the passages carry: the sticky notes in the paper's own note, by paragraph.
   const readingNote = useNotesStore((state) => readingNoteFor(state.notes, paper.id));
   const noteAnchors = useMemo(() => anchorMap(readingNote, paper.id), [readingNote, paper.id]);
@@ -1811,7 +1814,7 @@ function Reader({
     <SectionLinks headings={bodyHeadings}>
       {/* P11-14 (B P11-02 D3): a throw in the box leaves the paper and everything else on the page as they are, and shows one quiet line in its place. */}
       <ExplainBoundary key={paper.id}>
-        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} />
+        <ExplainBox key={paper.id} target={explainTarget?.unavailableReason ? null : explainTarget} terms={terms} canAsk={explainCanAsk} onAsk={askExplain} cached={explainCached} cachedTurns={explainKeptThread?.turns} onReply={replyExplain} onSayMore={moreExplain} onResetThread={resetExplain} onUnavailable={showToast} openRef={explainOpen} reading={reading} notes={{ paperId: paper.id, save: keepAnswer }} />
       </ExplainBoundary>
     </SectionLinks>
     {/* P10-09a (review 7.1, 8.4; ruling §1h.78): the pill above a selection with "Explain this" and "Take notes", and

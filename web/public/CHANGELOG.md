@@ -13,6 +13,14 @@ Bookmarks, a list of your highlights, and pages that stay where you are reading.
   kept in this browser only.
 - **Your highlights in one list.** Under the bookmarks, the same tab lists every
   sentence you highlighted in the paper, in reading order. Press one to go to it.
+- **Press a figure's name to see it.** Where the text says "Figure 3" or
+  "Fig. 3", press it: the figure opens large at the right, and the text stays
+  where it is. Figures of the supplement, or that Peer could not get from the
+  paper, are not links.
+- **Keep an explanation as a note.** Under each answer in Explain this, press
+  Save as note: the whole answer becomes a note on the words you had selected.
+  To keep a part of it, select that part and press the button beside it. What
+  you keep next from the same words is added to the same note.
 - **An enlarged figure leaves the text.** While a figure is open beside the
   paper, its small copy gives its room to the words. It comes back when you
   close the figure.

@@ -249,6 +249,11 @@ export function removeEmptyStickies(paperId: string): void {
   }
 }
 
+/** Writes what is typed in the sticky's open window and not yet stored. */
+export function flushSticky(headerId: string): void {
+  openWriters.get(headerId)?.flush();
+}
+
 /** Closing a sticky: an empty one is taken out of the note; its window leaves the stack. The note keeps everything else. */
 export function closeSticky(noteId: string, headerId: string): void {
   useNotesStore.getState().removeEmptySticky(noteId, headerId);

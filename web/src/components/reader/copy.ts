@@ -355,6 +355,18 @@ export const EXPLAIN = {
  */
 export const WHY_PEER_SAYS_IT = "Why Peer says it";
 
+/** The owner, 2026-12-29: an "Explain this" answer, or the words selected in it, kept as a note on the passage (`answer-note.tsx`). */
+export const KEEP_ANSWER = {
+  /** The button: with no note on the passage yet, with one, and with one that holds the answer already. */
+  save: "Save as note",
+  add: (n: number) => `Add to Note ${n}`,
+  open: (n: number) => `Saved — open Note ${n}`,
+  /** What the page says after the press. */
+  saved: (n: number) => `Saved in Note ${n}`,
+  holds: (n: number) => `Note ${n} already has this`,
+  failed: "This passage could not take a note. Select the text again.",
+} as const;
+
 /**
  * P4-01 (blueprint §3.6 ⑥; user decision §1a.5 (b); §3d 18): "Say it plainly" — the control under a
  * paragraph the route marks read, and the one line under it when a paragraph could not be said
