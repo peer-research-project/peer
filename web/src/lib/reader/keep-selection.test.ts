@@ -316,7 +316,7 @@ describe("domEnv — the real page's tests of a target and a point", () => {
   });
 
   it("names the controls: links, buttons, fields, disclosures, labels, editable blocks, draggables and their roles", () => {
-    for (const part of ["a", "button", "input", "textarea", "select", "summary", "label", "[contenteditable]", '[draggable="true"]', '[role="button"]', '[role="link"]']) {
+    for (const part of ["a", "button", "input", "textarea", "select", "summary", "label", "[contenteditable]", '[draggable="true"]', '[role="button"]:not([data-figure-mention])', '[role="link"]']) {
       expect(CONTROL_SELECTOR.split(", ")).toContain(part);
     }
   });

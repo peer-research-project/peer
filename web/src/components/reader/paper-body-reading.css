@@ -45,6 +45,19 @@
   font-weight: 600;
 }
 #paper-body mark :is(.reader-citation, .reader-keyword) { color: inherit; }
+/* The name of a figure: a press opens it enlarged. Its line is the link's colour and its words the text's, so a page with many is still a page of text. */
+.reader-figure-mention {
+  border-radius: 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-link) 60%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.reader-figure-mention:is(:hover, [aria-expanded="true"]) {
+  background: var(--color-link-dim);
+  text-decoration-color: var(--color-link);
+}
 
 /* Reading first: facts line up as a quiet table, while the paper's words keep
    a comfortable prose measure. The same rules work in either reading layout. */

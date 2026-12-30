@@ -151,6 +151,19 @@ describe("the figure card, as the margin shows it", () => {
     expect(textOf(withAttr(tree({ caption: long }), "data-figure-caption"))).toBe(long);
   });
 
+  it("draws a formula of the caption in the header, and leaves one out that the cut would break", () => {
+    const headOf = (caption: string) => {
+      const html = markup({ caption });
+      return html.slice(html.indexOf("font-reading text-body-sm italic text-text-muted"), html.indexOf("Close Figure 3"));
+    };
+    const drawn = headOf("Rate against ⟦x_{i}⟧ in shade.");
+    expect(drawn).toContain("katex");
+    expect(drawn).not.toMatch(/[⟦⟧]/);
+    const broken = headOf(`Rate in shade, as ${"many ".repeat(8)}⟦${"x + ".repeat(60)}y⟧ rows show.`);
+    expect(broken).toMatch(/many…</);
+    expect(broken).not.toMatch(/⟦|x \+/);
+  });
+
   it("brings the card forward on a header press, and the X closes it and brings nothing forward", () => {
     const props = view();
     const root = FigureCardView(props) as ReactElement<Props>;

@@ -29,6 +29,17 @@ export class TextDomNode {
   get firstChild(): TextDomNode | null {
     return this.childNodes[0] ?? null;
   }
+  /** The elements among the children. */
+  get children(): TextDomNode[] {
+    return this.childNodes.filter((c) => c.nodeType === 1);
+  }
+  get tagName(): string {
+    return this.nodeName;
+  }
+  contains(other: TextDomNode | null): boolean {
+    for (let n = other; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
   get textContent(): string {
     return this.nodeType === 3 ? this.data : this.childNodes.map((c) => c.textContent).join("");
   }
@@ -109,9 +120,12 @@ export class TextDomNode {
 /** `mark[data-highlight="x"]`, `mark[data-block-mark]`, `.class`, `button, a` and plain tags: what the tests ask of the tree. */
 function matchesAttr(n: TextDomNode, selector: string): boolean {
   return selector.split(",").some((one) => {
+    const not = /^(.*):not\(([^()]*)\)$/.exec(one.trim());
+    if (not) return matchesAttr(n, not[1]) && !matchesAttr(n, not[2]);
+    if (/^#[\w-]+$/.test(one.trim())) return n.attrs.id === one.trim().slice(1);
     const klass = /^\.([\w-]+)$/.exec(one.trim());
     if (klass) return (n.attrs.class ?? "").split(/\s+/).includes(klass[1]);
-    const m = /^([a-z]*)(?:\[([\w-]+)(?:="([^"]*)")?\])?$/i.exec(one.trim());
+    const m = /^([a-z]*)(?:\[([\w-]+)(?:="?([^"\]]*)"?)?\])?$/i.exec(one.trim());
     if (!m) return false;
     const [, tag, attr, value] = m;
     if (tag && n.nodeName.toLowerCase() !== tag.toLowerCase()) return false;
@@ -128,6 +142,24 @@ export function el(tag: string, attrs: Record<string, string> = {}, ...kids: (Te
   node.attrs = { ...attrs };
   for (const k of kids) node.appendChild(typeof k === "string" ? text(k) : k);
   return node;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'" };
+
+/** The tree of a markup React has written (`renderToStaticMarkup`): the same tags, attributes and words, under one root. */
+export function treeOfMarkup(html: string): TextDomNode {
+  const words = (s: string) => s.replace(/&(amp|lt|gt|quot|#x27);/g, (_, name: string) => ENTITIES[name]);
+  const root = el("root");
+  let at = root;
+  for (const [, close, tag, attrs, selfClosed, data] of html.matchAll(/<(\/?)([a-z][\w-]*)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|([^<]+)/gi)) {
+    if (data !== undefined) at.appendChild(text(words(data)));
+    else if (close) at = at.parentNode ?? root;
+    else {
+      const made = at.appendChild(el(tag, Object.fromEntries([...attrs.matchAll(/([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], words(m[2])]))));
+      if (!selfClosed) at = made;
+    }
+  }
+  return root;
 }
 
 /** Every text node under `n`, in order. */

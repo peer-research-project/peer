@@ -30,7 +30,9 @@ import { Equation, MathText } from "./math";
 import { paperKeywords } from "./keyword-emphasis";
 import { Band } from "@/components/ui/band";
 import { useFigureInMargin } from "@/lib/reader/figure-in-margin";
+import { figureRefKey, figureRefOf } from "@/lib/reader/figure-ref";
 import { openFigure, useFigureOpen } from "@/lib/reader/figure-viewer";
+import { PaperFiguresProvider, mentionTargets, useFigureLinks, type FigureMentionLink } from "./figure-mention";
 import { normalizeForMatch } from "@/lib/papers/evidence";
 import { paragraphKey } from "@/store/plain-rewrites";
 import "./paper-body-reading.css";
@@ -821,14 +823,14 @@ const HIGHLIGHT_MARK = "mark[data-highlight], mark[data-highlight-part]";
  * P11-09 (rule 2): what a click in the paper's body means to a highlight — the id of the highlight whose mark was clicked and
  * the box of its first line (the strip stands level with it), or null. Null for a click with a selection that is not
  * collapsed (a drag that ended on the mark, a double click: that is a selection, not a click), for a click on a control inside
- * the paragraph (a sticky's tag keeps its own click), and for a click that is on no highlight's mark. A sticky's mark inside
+ * the paragraph (a sticky's tag keeps its own click, and so does the name of a figure), and for a click that is on no highlight's mark. A sticky's mark inside
  * a highlight is the highlight's to click; the innermost highlight wins. `selection` is the page's, null when it has none.
  */
 export function highlightClickOf(target: unknown, selection: { isCollapsed: boolean } | null): { id: string; rect: ViewRect } | null {
   if (selection && !selection.isCollapsed) return null;
   const node = target as HitElement | null;
   const element = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
-  if (!element?.closest || element.closest("button, a") !== null) return null;
+  if (!element?.closest || element.closest("button, a, [data-figure-mention]") !== null) return null;
   const mark = element.closest(HIGHLIGHT_MARK);
   const id = mark?.getAttribute?.("data-highlight") ?? mark?.getAttribute?.("data-highlight-part");
   if (!mark || !id) return null;
@@ -857,11 +859,16 @@ export function highlightClickOf(target: unknown, selection: { isCollapsed: bool
  * listener it added. Adds nothing to the page's markup.
  */
 export function useSelectionListener(onSelect: ((selection: ExplainSelection | null) => void) | undefined): void {
-  const latest = useRef(onSelect);
+  useSettledSelection(onSelect && ((selection) => onSelect(readSelection(selection as unknown as SelectionLike | null))));
+}
+
+/** The wait itself: `onSettled` is called with the browser's selection once the reader has let go of it. */
+export function useSettledSelection(onSettled: ((selection: Selection | null) => void) | undefined): void {
+  const latest = useRef(onSettled);
   useEffect(() => {
-    latest.current = onSelect;
-  }, [onSelect]);
-  const listening = onSelect !== undefined;
+    latest.current = onSettled;
+  }, [onSettled]);
+  const listening = onSettled !== undefined;
   useEffect(() => {
     if (!listening) return;
     let timer: number | undefined;
@@ -869,7 +876,7 @@ export function useSelectionListener(onSelect: ((selection: ExplainSelection | n
     let down = false;
     const arm = (delay: number) => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => latest.current?.(readSelection(window.getSelection() as unknown as SelectionLike | null)), delay);
+      timer = window.setTimeout(() => latest.current?.(window.getSelection()), delay);
     };
     const onChange = () => {
       if (!down) arm(SELECTION_DEBOUNCE_MS);
@@ -953,19 +960,21 @@ const FIGURE_TALL_RATIO = 20 / 32;
  */
 function CaptionText({ figure, spots, failed }: { figure: ReadingFigure; spots?: NoteAnchorMap[string]; failed: boolean }) {
   const text = captionText(figure);
+  // The other figures the caption names; not itself.
+  const named = useFigureLinks(text).filter((link) => link.figure.figure !== figure);
   const tail = failed && Boolean(figure.imageUrl) && typeof figure.page === "number" ? ` \u00b7 p.${figure.page} of the PDF` : "";
   if (!spots || spots.length === 0) {
     return (
       <>
         <span className="text-text-muted">{figure.label}</span>
-        <MathText text={text.slice(figure.label.length)} />
+        <MathText text={text.slice(figure.label.length)} figures={linksFrom(named, figure.label.length)} />
         {tail}
       </>
     );
   }
   return (
     <>
-      {notedRuns(text, coveringSegments(text, spots), undefined, figure.label.length)}
+      {notedRuns(text, coveringSegments(text, spots), undefined, figure.label.length, false, named)}
       {tail}
     </>
   );
@@ -1008,7 +1017,7 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
   // the picture's own width, centred, never wider than the mat (`mx-auto block max-w-full`) around the unchanged `img`. A
   // figure with no picture is no button. The open figure — the store's key is the one this body's `Section` gives the figure —
   // wears a quiet accent ring (D10), a shadow, so the keyboard's focus outline (`globals.css`) is not overridden.
-  const key = `${figure.label}:${figure.ordinal}`;
+  const key = figureRefKey(figure);
   const open = useFigureOpen(key);
   // The owner, 2026-12-29: while the card beside the text shows it, the figure is not in the paper as well, and the text takes its room. It is hidden and not taken out:
   // its picture is not fetched again, and the focus goes back to its button when the card closes. The reader's place is kept through both (`book-place.ts`, `keep-place.ts`).
@@ -1019,24 +1028,10 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
       aria-label={`Open ${figure.label} in the margin`}
       aria-expanded={open}
       onClick={(event) => {
-        if (!figure.imageUrl) return;
         const button = event.currentTarget;
-        const img = button.querySelector("img");
         const at = button.getBoundingClientRect();
-        openFigure({
-          key,
-          src: figure.imageUrl,
-          label: figure.label,
-          caption: figure.caption,
-          // The picture's own size once it has loaded; before that, the extractor's record of it (P10-26); else not known.
-          natural:
-            img && img.naturalWidth > 0 && img.naturalHeight > 0
-              ? { width: img.naturalWidth, height: img.naturalHeight }
-              : box && figure.width && figure.height
-                ? { width: figure.width, height: figure.height }
-                : null,
-          origin: { left: at.left, top: at.top, width: at.width, height: at.height },
-        });
+        const ref = figureRefOf(figure, button.querySelector("img"), { left: at.left, top: at.top, width: at.width, height: at.height });
+        if (ref) openFigure(ref);
       }}
       className={`${boxClass} cursor-zoom-in${open ? " ring-2 ring-accent/45" : ""}`}
     >
@@ -1057,7 +1052,7 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
             <tbody>{figure.table.rows.map((row, rowIndex) => (
               <tr key={rowIndex}>{row.cells.map((cell, cellIndex) => {
                 const Cell = cell.header ? "th" : "td";
-                return <Cell key={cellIndex} rowSpan={cell.rowSpan} colSpan={cell.colSpan}><MathText text={cell.text} /></Cell>;
+                return <Cell key={cellIndex} rowSpan={cell.rowSpan} colSpan={cell.colSpan}><NotedText text={cell.text} /></Cell>;
               })}</tr>
             ))}</tbody>
           </table>
@@ -1089,8 +1084,9 @@ function Figure({ figure, anchor, spots }: { figure: ReadingFigure; /** P11-27: 
  * P11-09: a highlight (a spot with a `colour`) is drawn here too, in its own colour and with no tag — see `notedRuns`.
  */
 function NotedText({ text, spots, keywords }: { text: string; spots?: NoteAnchorMap[string]; keywords?: readonly string[] }) {
-  if (!spots || spots.length === 0) return <MathText text={text} keywords={keywords} citations={keywords !== undefined} />;
-  return <>{notedRuns(text, coveringSegments(text, spots), undefined, undefined, keywords !== undefined)}</>;
+  const figures = useFigureLinks(text);
+  if (!spots || spots.length === 0) return <MathText text={text} keywords={keywords} citations={keywords !== undefined} figures={figures} />;
+  return <>{notedRuns(text, coveringSegments(text, spots), undefined, undefined, keywords !== undefined, figures)}</>;
 }
 
 /**
@@ -1170,18 +1166,23 @@ interface Within {
   ink: string;
 }
 
+/** The figures named between `from` and `to`, by their place in that part. They are read in the whole text: a mark may cut "Figure 12" after its 1. */
+function linksFrom(figures: readonly FigureMentionLink[], from: number, to = Infinity): FigureMentionLink[] {
+  return figures.filter((link) => link.end > from && link.start < to).map((link) => ({ ...link, start: link.start - from, end: link.end - from }));
+}
+
 /**
  * P11-27: a run of plain text. In a caption the first `labelEnd` characters are the figure's label ("Figure 1"), drawn in the quiet face as it always was — wherever
  * a mark runs across it: the label stays a label inside the mark. Inside a highlight the label takes the highlight's ink (the muted face is not made for a bright
  * fill). Without `labelEnd` — a paragraph, a heading — it is the text, as it was.
  */
-function plainRun(text: string, from: number, to: number, key: string, within: Within | undefined, labelEnd: number | undefined, citations: boolean) {
-  if (labelEnd === undefined || from >= labelEnd) return <MathText key={key} text={text.slice(from, to)} citations={citations} />;
+function plainRun(text: string, from: number, to: number, key: string, within: Within | undefined, labelEnd: number | undefined, citations: boolean, figures: readonly FigureMentionLink[]) {
+  if (labelEnd === undefined || from >= labelEnd) return <MathText key={key} text={text.slice(from, to)} citations={citations} figures={linksFrom(figures, from, to)} />;
   const cut = Math.min(to, labelEnd);
   return (
     <Fragment key={key}>
       <span {...(within ? {} : { className: "text-text-muted" })}>{text.slice(from, cut)}</span>
-      {cut < to ? <MathText text={text.slice(cut, to)} /> : null}
+      {cut < to ? <MathText text={text.slice(cut, to)} figures={linksFrom(figures, cut, to)} /> : null}
     </Fragment>
   );
 }
@@ -1194,9 +1195,9 @@ function plainRun(text: string, from: number, to: number, key: string, within: W
  * that lie inside an earlier mark) carry `data-highlight-part`. A sticky's mark inside a highlight wears the highlight's deep
  * shade and ink and keeps its tag. A paragraph with no highlight in it renders as it always did.
  */
-function notedRuns(text: string, segments: readonly CoveringSegment[], within?: Within, labelEnd?: number, citations = false) {
+function notedRuns(text: string, segments: readonly CoveringSegment[], within?: Within, labelEnd?: number, citations = false, figures: readonly FigureMentionLink[] = []) {
   return segments.map((segment, k) => {
-    if (segment.kind === "text") return plainRun(text, segment.from, segment.to, `t${k}`, within, labelEnd, citations);
+    if (segment.kind === "text") return plainRun(text, segment.from, segment.to, `t${k}`, within, labelEnd, citations, figures);
     const { spot } = segment;
     if (segment.kind === "tag") {
       // A highlight has no tag, even when the words it stood on are gone.
@@ -1207,7 +1208,7 @@ function notedRuns(text: string, segments: readonly CoveringSegment[], within?: 
       const paint = highlightPaint(colour, segment.depth);
       const manualStyle = spot.mark === "bold" || spot.mark === "circle";
       const style = manualStyle ? { backgroundColor: "transparent", color: "inherit" } : { backgroundColor: paint.bg, color: paint.ink };
-      const inner = notedRuns(text, segment.inner, manualStyle ? within : { colour, ink: paint.ink }, labelEnd, citations);
+      const inner = notedRuns(text, segment.inner, manualStyle ? within : { colour, ink: paint.ink }, labelEnd, citations, figures);
       const className = manualStyle ? `reader-manual-${spot.mark}` : undefined;
       return segment.part ? (
         <mark key={`p${spot.id}:${k}`} data-highlight-part={spot.id} style={style} className={className}>
@@ -1222,7 +1223,7 @@ function notedRuns(text: string, segments: readonly CoveringSegment[], within?: 
     // A sticky's mark inside a highlight: the highlight's deep shade and its ink, in place of the highlighter tokens.
     const worn = within ? highlightPaint(within.colour, 1) : null;
     const wear = worn ? { style: { backgroundColor: worn.bg, color: worn.ink } } : null;
-    const inner = notedRuns(text, segment.inner, within && worn ? { colour: within.colour, ink: worn.ink } : within, labelEnd, citations);
+    const inner = notedRuns(text, segment.inner, within && worn ? { colour: within.colour, ink: worn.ink } : within, labelEnd, citations, figures);
     // A part of a later note's mark inside an earlier mark: its words in the nested shade, no tag (the note's tag stands after its last word).
     if (segment.part) {
       return (
@@ -1389,6 +1390,11 @@ export function PaperBody({
   // a missing optional block is still not worth taking the page down for.
   const body = useMemo(() => reading.body ?? [], [reading.body]);
   const emphasis = useMemo(() => paperKeywords(title ?? "", keywords ?? []), [title, keywords]);
+  // What the paper's words can open when they name it (`figure-mention.tsx`).
+  const figures = useMemo(
+    () => mentionTargets(body.flatMap((section, i) => (section.figures ?? []).map((figure, k) => ({ figure, anchor: paragraphAnchor(i, captionBlock(section, k)) })))),
+    [body],
+  );
   // P10-35 (BACKLOG-91): a note's anchor is positional; the body draws a note only on the words it was taken on. An anchor whose
   // paragraph no longer holds them finds its quote again here (nearest first); it is written back once (the next load needs no
   // search), and one the paper no longer holds is drawn nowhere and told to its sticky.
@@ -1422,6 +1428,7 @@ export function PaperBody({
           list — it names the sections Peer reached, where the text was read
           from and how long it is — so the line that joined the headings and
           the count line that stood under this label are gone. */}
+      <PaperFiguresProvider value={figures}>
       {body.map((section, i) => (
         <Section
           // P7-18 (F5): the id, unique by `withSectionIds`. `canonical:heading` collided on two sections
@@ -1435,6 +1442,7 @@ export function PaperBody({
           keywords={emphasis}
         />
       ))}
+      </PaperFiguresProvider>
       {/* Ruling 32: the paper's reference list, after its last section; no mark, no note, no route reaches it. */}
       {reading.references && <ReferenceList references={reading.references} />}
     </Band>

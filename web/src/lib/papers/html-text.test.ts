@@ -728,6 +728,12 @@ describe("parseCaption", () => {
       "A clinician may be surprised.",
     );
   });
+  it("reads the number of a caption of several lines, and of an appendix's or a chapter's figure", () => {
+    expect(parseCaption("Figure 3: Left: Loss.\nRight: Creep.", 8)).toEqual({ ordinal: 8, label: "Figure 3", caption: "Left: Loss.\nRight: Creep." });
+    expect(["Figure A1: The rig.", "Figure B.2. The rig.", "Figure 2.1: The rig.", "Table A1: Runs.", "Figure S3 | The rig."].map((raw) => parseCaption(raw, 8)?.label)).toEqual([
+      "Figure A1", "Figure B.2", "Figure 2.1", "Table A1", "Figure S3",
+    ]);
+  });
   it("falls back to the ordinal when unlabelled and drops fragments", () => {
     expect(parseCaption("Overview of the pipeline.", 2)?.label).toBe("Figure 3");
     expect(parseCaption("(b) Perturbed image", 1)).toBeNull();
